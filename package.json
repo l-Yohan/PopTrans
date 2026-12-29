@@ -1,6 +1,6 @@
 {
   "name": "winbob-translator",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "description": "WinBob — Ultra-Fast Liquid Glass Desktop Translator & Native OCR for Windows",
   "main": "electron/main.js",
   "scripts": {

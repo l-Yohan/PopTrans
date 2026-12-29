@@ -46,22 +46,27 @@ if ($existingTag) {
 Write-Host "[1/7] Updating package.json & fallback version strings -> $Version ..."
 $PkgPath = Join-Path $RootDir 'package.json'
 $PkgRaw = Get-Content $PkgPath -Raw -Encoding UTF8
-$PkgUpdated = [regex]::Replace($PkgRaw, '("version"\s*:\s*)"[^"]+"', "`$1`"$Version`"", 1)
+$PkgUpdated = [regex]::Replace($PkgRaw, '("version"\s*:\s*)"[^"]+"', "`${1}`"$Version`"", 1)
 [System.IO.File]::WriteAllText($PkgPath, $PkgUpdated, (New-Object System.Text.UTF8Encoding($false)))
 
 $IndexPath = Join-Path $RootDir 'public\index.html'
 if (Test-Path $IndexPath) {
   $IdxRaw = Get-Content $IndexPath -Raw -Encoding UTF8
-  $IdxRaw = [regex]::Replace($IdxRaw, '(id="appVersionBadge">)v[^<]+(</span>)', "`${1}v$Version`$2", 1)
-  $IdxRaw = [regex]::Replace($IdxRaw, "(let appVersion\s*=\s*')[^']+(';)", "`$1$Version`$2", 1)
+  $IdxRaw = [regex]::Replace($IdxRaw, '(id="appVersionBadge">)v[^<]+(</span>)', "`${1}v$Version`${2}", 1)
+  $IdxRaw = [regex]::Replace($IdxRaw, "(let appVersion\s*=\s*')[^']+(';)", "`${1}$Version`${2}", 1)
   [System.IO.File]::WriteAllText($IndexPath, $IdxRaw, (New-Object System.Text.UTF8Encoding($false)))
+  # Verify inline script syntax after automated version update
+  if (Get-Command node -ErrorAction SilentlyContinue) {
+    node -e "const fs=require('fs'),vm=require('vm');const html=fs.readFileSync(process.argv[1],'utf8');const m=html.match(/<script>([\s\S]*?)<\/script>/);if(!m)throw new Error('no script');new vm.Script(m[1],{filename:'index.html'});" $IndexPath
+    if ($LASTEXITCODE -ne 0) { throw "public/index.html inline script syntax check failed!" }
+  }
 }
 
 $LockPath = Join-Path $RootDir 'package-lock.json'
 if (Test-Path $LockPath) {
   $LockRaw = Get-Content $LockPath -Raw -Encoding UTF8
   $reLock = New-Object System.Text.RegularExpressions.Regex('("version"\s*:\s*)"[^"]+"')
-  $LockRaw = $reLock.Replace($LockRaw, "`$1`"$Version`"", 2)
+  $LockRaw = $reLock.Replace($LockRaw, "`${1}`"$Version`"", 2)
   [System.IO.File]::WriteAllText($LockPath, $LockRaw, (New-Object System.Text.UTF8Encoding($false)))
 }
 

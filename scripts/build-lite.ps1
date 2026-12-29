@@ -67,6 +67,8 @@ $cscArgs = @(
   '/r:System.Drawing.dll',
   '/r:System.Windows.Forms.dll',
   '/r:System.Web.Extensions.dll',
+  '/r:System.IO.Compression.dll',
+  '/r:System.IO.Compression.FileSystem.dll',
   "/r:$fw\System.Runtime.dll",
   "/r:$wm\Windows.Foundation.winmd",
   "/r:$wm\Windows.Graphics.winmd",
@@ -77,6 +79,7 @@ $cscArgs = @(
   "/r:$WinFormsDll",
   (Join-Path $SrcDir 'ConfigStore.cs'),
   (Join-Path $SrcDir 'NativeServices.cs'),
+  (Join-Path $SrcDir 'AutoUpdater.cs'),
   (Join-Path $SrcDir 'Translators.cs'),
   (Join-Path $SrcDir 'Program.cs')
 )

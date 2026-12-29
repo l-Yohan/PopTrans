@@ -24,5 +24,12 @@ contextBridge.exposeInMainWorld('winbob', {
   syncTranslatePrefs: (prefs) => ipcRenderer.send('translate:prefs', prefs),
   windowControl: (action, payload) => ipcRenderer.invoke('window:control', action, payload),
   setAutoStart: (enabled) => ipcRenderer.invoke('app:set-autostart', enabled),
+  checkUpdate: () => ipcRenderer.invoke('update:check'),
+  startUpdate: () => ipcRenderer.invoke('update:start'),
+  onUpdateEvent: (cb) => {
+    const handler = (_, data) => cb(data);
+    ipcRenderer.on('update:event', handler);
+    return () => ipcRenderer.removeListener('update:event', handler);
+  },
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url)
 });

@@ -811,6 +811,31 @@
       opacity: 0; pointer-events: none; transition: opacity 0.16s ease, transform 0.16s ease; z-index: 95; white-space: nowrap;
     }
     .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+    /* Update Notification Banner & Dot */
+    .icon-btn, .drawer-tab { position: relative; }
+    .update-dot {
+      position: absolute; top: 3px; right: 3px; width: 6.5px; height: 6.5px; border-radius: 50%;
+      background: #ef4444; box-shadow: 0 0 0 1.5px rgba(255,255,255,0.92); display: none; pointer-events: none;
+    }
+    .update-dot.show { display: block; }
+    .update-banner {
+      display: none; flex-direction: column; gap: 6px; margin: 0 11px 7px; padding: 7.5px 10px;
+      border-radius: 12px; background: var(--accent-soft); border: 1px solid var(--accent);
+      color: var(--text-primary); font-size: 11px; flex-shrink: 0;
+    }
+    .update-banner.show { display: flex; }
+    .update-banner-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .update-banner-text { font-weight: 620; color: var(--accent-text); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .update-banner-actions { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
+    .update-progress-track { width: 100%; height: 5px; border-radius: 999px; background: rgba(148, 163, 184, 0.25); overflow: hidden; display: none; }
+    .update-progress-track.show { display: block; }
+    .update-progress-fill { height: 100%; width: 0%; border-radius: 999px; background: var(--accent-grad); transition: width 0.14s ease; }
+    .update-notes-box {
+      margin-top: 6px; padding: 7px 9px; border-radius: 9px; background: var(--surface-subtle);
+      border: 1px solid var(--glass-border-subtle); font-size: 10.5px; line-height: 1.48;
+      color: var(--text-secondary); white-space: pre-wrap; max-height: 110px; overflow-y: auto; user-select: text;
+    }
   </style>
 </head>
 <body>
@@ -845,6 +870,7 @@
           </button>
           <button class="icon-btn" id="pluginsBtn" title="12 个 Bob 插件 & AppKey">
             <span>插件</span>
+            <span class="update-dot" id="pluginsUpdateDot"></span>
           </button>
           <button class="icon-btn danger desktop-only" id="hideWinBtn" title="隐藏到系统托盘 (Esc)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
@@ -891,6 +917,23 @@
           <button class="mini-btn" id="ocrSettingsBtn" title="切换离线 OCR / AI 视觉 OCR 或上传图片" style="width:24px;height:24px;">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/></svg>
           </button>
+        </div>
+      </div>
+
+      <!-- Non-intrusive Update Banner -->
+      <div class="update-banner main-layer-fade" id="updateBanner">
+        <div class="update-banner-row">
+          <span class="update-banner-text" id="updateBannerText">发现新版本</span>
+          <div class="update-banner-actions">
+            <button type="button" class="cfg-toggle-btn" id="updateBannerDetailBtn">详情</button>
+            <button type="button" class="translate-cta" id="updateBannerApplyBtn" style="padding:3.5px 9px; font-size:10.5px;">立即更新</button>
+            <button type="button" class="mini-btn" id="updateBannerCloseBtn" title="暂不提示" style="width:20px;height:20px;">
+              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+            </button>
+          </div>
+        </div>
+        <div class="update-progress-track" id="updateBannerProgress">
+          <div class="update-progress-fill" id="updateBannerProgressFill"></div>
         </div>
       </div>
 
@@ -968,7 +1011,7 @@
           <button type="button" class="drawer-tab active" data-settings-tab="plugins">翻译插件</button>
           <button type="button" class="drawer-tab" data-settings-tab="themes">主题与常规</button>
           <button type="button" class="drawer-tab" data-settings-tab="shortcuts">全局热键</button>
-          <button type="button" class="drawer-tab" data-settings-tab="custom">扩展 / 版本</button>
+          <button type="button" class="drawer-tab" data-settings-tab="custom">扩展 / 版本<span class="update-dot" id="customTabUpdateDot"></span></button>
         </div>
 
         <!-- 4 Persistent Cached Tab Panes (< 0.5ms instant switch!) -->
@@ -1122,6 +1165,12 @@
     let activeIpcCtx = null;
     let autoStartEnabled = false;
     let autoStartBlocked = false;
+    let latestUpdateInfo = null;
+    let canSelfUpdate = false;
+    let updateBusy = false;
+    let updateChecking = false;
+    let updateDismissedTag = '';
+    let updateProgressState = null;
 
     // Tab cache flags (build DOM ONCE for < 0.5ms instant tab switches!)
     const tabBuilt = { plugins: false, themes: false, shortcuts: false, custom: false };
@@ -1874,10 +1923,37 @@
           autoStartEnabled = Boolean(action.enabled);
           autoStartBlocked = Boolean(action.disabledBySystem);
           syncAutoStartUI();
+        } else if (action.type === 'open-update') {
+          openSettingsDrawer('custom');
+          renderUpdateUI();
         } else if (action.type === 'toast') {
           showToast(action.message);
         }
       });
+
+      if (window.winbob.onUpdateEvent) {
+        window.winbob.onUpdateEvent((ev) => {
+          if (!ev) return;
+          if (ev.type === 'available' && ev.info) {
+            latestUpdateInfo = ev.info;
+            canSelfUpdate = Boolean(ev.info.canSelfUpdate);
+            updateDismissedTag = '';
+            renderUpdateUI();
+          } else if (ev.type === 'progress') {
+            updateProgressState = ev;
+            if (ev.stage === 'error') {
+              updateBusy = false;
+              showToast(`更新失败：${ev.message || '未知错误'}`);
+            } else if (ev.stage === 'downloading' || ev.stage === 'extracting' || ev.stage === 'applying') {
+              updateBusy = true;
+            }
+            renderUpdateUI();
+          } else if (ev.type === 'error') {
+            updateChecking = false;
+            renderUpdateUI();
+          }
+        });
+      }
     }
 
     async function runTranslation(forceRefresh = false) {
@@ -2004,6 +2080,7 @@
       const curStyle = appConfig?.general?.themeStyle || 'aurora';
       const curSize = appConfig?.general?.windowSize || 'compact';
       const autoOn = appConfig?.general?.autoTranslate !== false;
+      const autoCheckUpd = appConfig?.general?.autoCheckUpdate !== false;
       const delay = Number(appConfig?.general?.autoTranslateDelay) || 300;
 
       const themeCards = THEME_STYLES.map(t => `
@@ -2048,6 +2125,10 @@
         <div class="shortcut-card">
           <div class="shortcut-info"><h4>开机自动启动</h4><p id="autoStartDesc">${autoStartBlocked ? '已被 Windows 任务管理器禁用，重新开启可恢复' : '随 Windows 登录静默启动到系统托盘，不弹窗打扰'}</p></div>
           <label class="switch"><input type="checkbox" id="autoStartToggle" ${autoStartEnabled ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>
+        <div class="shortcut-card">
+          <div class="shortcut-info"><h4>自动检查更新</h4><p>发现 GitHub 新版本时轻提示，支持一键原地更新</p></div>
+          <label class="switch"><input type="checkbox" id="autoCheckUpdateToggle" ${autoCheckUpd ? 'checked' : ''} /><span class="slider"></span></label>
         </div>` : ''}
       `;
 
@@ -2107,6 +2188,13 @@
           } finally {
             autoStartToggle.disabled = false;
           }
+        });
+      }
+
+      const autoCheckUpdateToggle = container.querySelector('#autoCheckUpdateToggle');
+      if (autoCheckUpdateToggle) {
+        autoCheckUpdateToggle.addEventListener('change', (e) => {
+          saveConfigPatch({ general: { autoCheckUpdate: e.target.checked } });
         });
       }
     }
@@ -2345,15 +2433,156 @@
       });
     }
 
+    function formatUpdateProgressText(st) {
+      if (!st) return '';
+      if (st.stage === 'downloading') {
+        const pct = Number(st.percent) || 0;
+        const mb = st.downloadedBytes ? (st.downloadedBytes / 1048576).toFixed(1) : '0.0';
+        const totalMb = st.totalBytes ? ` / ${(st.totalBytes / 1048576).toFixed(1)} MB` : ' MB';
+        return `正在下载更新... ${pct}% (${mb}${totalMb})`;
+      }
+      if (st.stage === 'extracting') return st.message || '正在校验并解压更新包...';
+      if (st.stage === 'applying') return st.message || '即将重启并完成更新...';
+      if (st.stage === 'error') return `更新失败：${st.message || '未知错误'}`;
+      return '';
+    }
+
+    function renderUpdateUI() {
+      const hasUpd = Boolean(latestUpdateInfo && latestUpdateInfo.hasUpdate);
+      const pluginsDot = document.getElementById('pluginsUpdateDot');
+      const tabDot = document.getElementById('customTabUpdateDot');
+      if (pluginsDot) pluginsDot.classList.toggle('show', hasUpd);
+      if (tabDot) tabDot.classList.toggle('show', hasUpd);
+
+      const banner = document.getElementById('updateBanner');
+      const bannerText = document.getElementById('updateBannerText');
+      const bannerBtn = document.getElementById('updateBannerApplyBtn');
+      const bannerProg = document.getElementById('updateBannerProgress');
+      const bannerFill = document.getElementById('updateBannerProgressFill');
+      if (banner && bannerText && bannerBtn) {
+        const showBanner = IS_DESKTOP && (updateBusy || (hasUpd && updateDismissedTag !== latestUpdateInfo.tag));
+        banner.classList.toggle('show', showBanner);
+        if (showBanner) {
+          if (updateBusy && updateProgressState) {
+            bannerText.textContent = formatUpdateProgressText(updateProgressState);
+            bannerBtn.disabled = true;
+            bannerBtn.textContent = '更新中...';
+            if (bannerProg) bannerProg.classList.add('show');
+            if (bannerFill) bannerFill.style.width = `${Math.max(4, Number(updateProgressState.percent) || 0)}%`;
+          } else {
+            bannerText.textContent = `发现新版本 v${latestUpdateInfo.latestVersion}（当前 v${appVersion.replace(/\s*\(.*?\)\s*$/, '')}）`;
+            bannerBtn.disabled = false;
+            bannerBtn.textContent = canSelfUpdate ? '立即更新' : '前往下载';
+            if (bannerProg) bannerProg.classList.remove('show');
+            if (bannerFill) bannerFill.style.width = '0%';
+          }
+        }
+      }
+
+      if (tabBuilt.custom) buildCustomPane();
+    }
+
+    async function triggerManualCheckUpdate() {
+      if (!IS_DESKTOP || !window.winbob.checkUpdate || updateChecking || updateBusy) {
+        if (!IS_DESKTOP) window.open(appReleasesUrl, '_blank');
+        return;
+      }
+      updateChecking = true;
+      renderUpdateUI();
+      try {
+        const res = await window.winbob.checkUpdate();
+        if (res && res.ok) {
+          latestUpdateInfo = res;
+          canSelfUpdate = Boolean(res.canSelfUpdate);
+          updateDismissedTag = '';
+          if (res.hasUpdate) showToast(`发现新版本 v${res.latestVersion}，可一键更新`);
+          else showToast(`当前已是最新版本 v${appVersion}`);
+        } else {
+          showToast(`检查更新失败：${(res && res.error) || '请检查网络或代理'}`);
+        }
+      } catch (e) {
+        showToast(`检查更新失败：${e.message || '未知错误'}`);
+      } finally {
+        updateChecking = false;
+        renderUpdateUI();
+      }
+    }
+
+    async function triggerOneClickUpdate() {
+      if (updateBusy) return;
+      if (!latestUpdateInfo || !latestUpdateInfo.hasUpdate) {
+        return triggerManualCheckUpdate();
+      }
+      if (!IS_DESKTOP || !canSelfUpdate || !window.winbob.startUpdate || !latestUpdateInfo.downloadUrl) {
+        const url = latestUpdateInfo.releaseUrl || appReleasesUrl;
+        if (IS_DESKTOP && window.winbob.openExternal) window.winbob.openExternal(url);
+        else window.open(url, '_blank');
+        return;
+      }
+      updateBusy = true;
+      updateProgressState = { stage: 'downloading', percent: 0, downloadedBytes: 0, totalBytes: latestUpdateInfo.size || 0 };
+      renderUpdateUI();
+      try {
+        const res = await window.winbob.startUpdate();
+        if (!res || !res.ok) {
+          updateBusy = false;
+          updateProgressState = { stage: 'error', percent: 0, message: (res && res.error) || '更新失败' };
+          showToast(`更新失败：${(res && res.error) || '未知错误'}`);
+          renderUpdateUI();
+        }
+      } catch (e) {
+        updateBusy = false;
+        updateProgressState = { stage: 'error', percent: 0, message: e.message || '更新失败' };
+        showToast(`更新失败：${e.message || '未知错误'}`);
+        renderUpdateUI();
+      }
+    }
+
+    document.getElementById('updateBannerDetailBtn').addEventListener('click', () => {
+      openSettingsDrawer('custom');
+    });
+    document.getElementById('updateBannerApplyBtn').addEventListener('click', triggerOneClickUpdate);
+    document.getElementById('updateBannerCloseBtn').addEventListener('click', () => {
+      if (latestUpdateInfo && latestUpdateInfo.tag) updateDismissedTag = latestUpdateInfo.tag;
+      renderUpdateUI();
+    });
+
     function buildCustomPane() {
       const container = document.getElementById('pane-custom');
+      const hasUpd = Boolean(latestUpdateInfo && latestUpdateInfo.hasUpdate);
+      const sizeText = hasUpd && latestUpdateInfo.size ? ` · ${(latestUpdateInfo.size / 1048576).toFixed(1)} MB` : '';
+      const statusHtml = hasUpd
+        ? `<span class="brand-badge" style="background:var(--accent-soft);border-color:var(--accent);color:var(--accent-text);">可更新至 v${escapeHtml(latestUpdateInfo.latestVersion)}${escapeHtml(sizeText)}</span>`
+        : (latestUpdateInfo && latestUpdateInfo.ok
+          ? `<span class="engine-tag fast">已是最新</span>`
+          : '');
+      const progText = updateProgressState ? formatUpdateProgressText(updateProgressState) : '';
+      const showProg = Boolean(updateBusy || (updateProgressState && updateProgressState.stage === 'error'));
+
       container.innerHTML = `
-        <div class="guide-card" style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
-          <div>
-            <h4 style="margin-bottom:2px;">当前版本：WinBob v${escapeHtml(appVersion)}</h4>
-            <p style="font-size:10.5px; color:var(--text-secondary);">每个迭代版本均保留在 GitHub Releases，可随时下载新旧版本。</p>
+        <div class="guide-card">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+            <div style="min-width:0;">
+              <h4 style="margin-bottom:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
+                <span>WinBob v${escapeHtml(appVersion)}</span>
+                ${statusHtml}
+              </h4>
+              <p style="font-size:10.5px; color:var(--text-secondary);">支持自动检查新版本并一键原地更新，自动保留配置与历史记录。</p>
+            </div>
+            <div style="display:flex; gap:5px; flex-shrink:0;">
+              <button type="button" class="cfg-toggle-btn" id="checkUpdateBtn" ${updateChecking || updateBusy ? 'disabled' : ''} style="white-space:nowrap;">${updateChecking ? '检查中...' : '检查更新'}</button>
+              ${hasUpd ? `<button type="button" class="translate-cta" id="applyUpdateBtn" ${updateBusy ? 'disabled' : ''} style="white-space:nowrap;">${updateBusy ? '更新中...' : (canSelfUpdate ? '立即更新' : '前往下载')}</button>` : ''}
+            </div>
           </div>
-          <button type="button" class="translate-cta" id="openReleasesBtn" style="white-space:nowrap;">版本与更新</button>
+          ${showProg ? `
+            <div style="margin-top:7px;">
+              <div style="font-size:10.5px; color:${updateProgressState.stage === 'error' ? 'var(--badge-red-text)' : 'var(--accent-text)'}; margin-bottom:4px;">${escapeHtml(progText)}</div>
+              ${updateBusy ? `<div class="update-progress-track show"><div class="update-progress-fill" style="width:${Math.max(4, Number(updateProgressState.percent) || 0)}%;"></div></div>` : ''}
+            </div>` : ''}
+          ${hasUpd && latestUpdateInfo.notes ? `<div class="update-notes-box">${escapeHtml(latestUpdateInfo.notes)}</div>` : ''}
+          <div style="margin-top:7px; display:flex; justify-content:flex-end;">
+            <button type="button" class="cfg-toggle-btn" id="openReleasesBtn" style="white-space:nowrap;">查看历史版本</button>
+          </div>
         </div>
         <div class="guide-card">
           <h4>已内置 12 个 Bob 主流引擎</h4>
@@ -2364,6 +2593,9 @@
           <p>打开 <code>${escapeHtml(customPluginDir || 'custom-plugins')}</code>，复制 <code>_example.plugin.js.txt</code> 改名为 <code>xxx.js</code>，写好 <code>fields</code> 与 <code>translate()</code> 后点右上角 <strong>「刷新插件」</strong> 即可免重启加载！</p>
         </div>
       `;
+      container.querySelector('#checkUpdateBtn').addEventListener('click', triggerManualCheckUpdate);
+      const applyBtn = container.querySelector('#applyUpdateBtn');
+      if (applyBtn) applyBtn.addEventListener('click', triggerOneClickUpdate);
       container.querySelector('#openReleasesBtn').addEventListener('click', () => {
         if (IS_DESKTOP && window.winbob.openExternal) window.winbob.openExternal(appReleasesUrl);
         else window.open(appReleasesUrl, '_blank');
@@ -2661,6 +2893,12 @@
         if (typeof data.autoStart === 'boolean') autoStartEnabled = data.autoStart;
         autoStartBlocked = Boolean(data.autoStartBlocked);
         syncAutoStartUI();
+        if (data.updateInfo) latestUpdateInfo = data.updateInfo;
+        if (typeof data.canSelfUpdate === 'boolean') canSelfUpdate = data.canSelfUpdate;
+        renderUpdateUI();
+        if (data.updatedFrom) {
+          showToast(`已成功更新至 WinBob v${appVersion}`);
+        }
 
         applyAppearance();
         if (appConfig.general?.defaultTargetLang) dstSelect.setValue(appConfig.general.defaultTargetLang);

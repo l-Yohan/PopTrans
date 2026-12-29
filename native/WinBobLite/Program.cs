@@ -35,6 +35,7 @@ namespace WinBobLite
 
         private readonly uint _wakeMsg;
         private readonly bool _isAutoStart;
+        private readonly string _updatedFrom;
         private WebView2 _webView;
         private NotifyIcon _tray;
         private bool _isPinned = false;
@@ -45,6 +46,8 @@ namespace WinBobLite
         private long _lastShownAt = 0;
         private int _activeTranslateReqId = 0;
         private Dictionary<string, object> _hotkeyStatus = new Dictionary<string, object>();
+        private Dictionary<string, object> _latestUpdateInfo = null;
+        private readonly System.Windows.Forms.Timer _updateTimer = new System.Windows.Forms.Timer();
 
         private readonly System.Windows.Forms.Timer _revealTimer = new System.Windows.Forms.Timer();
         private readonly System.Windows.Forms.Timer _outsideTimer = new System.Windows.Forms.Timer();
@@ -57,10 +60,11 @@ namespace WinBobLite
             { "wide", new Size(624, 648) }
         };
 
-        public MainForm(uint wakeMsg, bool isAutoStart = false)
+        public MainForm(uint wakeMsg, bool isAutoStart = false, string updatedFrom = "")
         {
             _wakeMsg = wakeMsg;
             _isAutoStart = isAutoStart;
+            _updatedFrom = updatedFrom ?? "";
             var cfg = ConfigStore.LoadConfig();
             NativeServices.ReconcileAutoStart(cfg);
             var gen = JsonUtil.GetDict(cfg, "general");
@@ -96,6 +100,10 @@ namespace WinBobLite
             _outsideTimer.Interval = 45;
             _outsideTimer.Tick += OutsideTimer_Tick;
 
+            _updateTimer.Interval = 6 * 60 * 60 * 1000;
+            _updateTimer.Tick += (s, e) => RunUpdateCheckAsync(true);
+            _updateTimer.Start();
+
             SizeChanged += (s, e) => NativeServices.ApplyRoundedWindow(this, 16);
             Deactivate += (s, e) =>
             {
@@ -117,6 +125,11 @@ namespace WinBobLite
                 NativeServices.ApplyRoundedWindow(this, 16);
                 NativeServices.WarmupOcrAsync();
                 RegisterGlobalHotkeys();
+                Task.Run(() =>
+                {
+                    Thread.Sleep(6000);
+                    if (!_isQuitting) RunUpdateCheckSync(true);
+                });
                 await InitWebViewAsync();
             };
         }
@@ -219,7 +232,33 @@ namespace WinBobLite
             menu.Items.Add(autoItem);
 
             menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("版本 v" + APP_VERSION + " (Lite) · 检查更新 / 历史版本", null, (s, e) => OpenExternal(RELEASES_URL));
+            bool hasUpd = _latestUpdateInfo != null && JsonUtil.GetBool(_latestUpdateInfo, "hasUpdate", false);
+            if (hasUpd)
+            {
+                string lv = JsonUtil.GetStr(_latestUpdateInfo, "latestVersion", "");
+                menu.Items.Add("发现新版本 v" + lv + " · 点击立即更新", null, (s, e) =>
+                {
+                    ShowPopup(false, false, false, null);
+                    SendQuickAction(new Dictionary<string, object> { { "type", "open-update" } });
+                });
+            }
+            else
+            {
+                menu.Items.Add("版本 v" + APP_VERSION + " (Lite) · 检查更新", null, (s, e) =>
+                {
+                    ShowPopup(false, false, false, null);
+                    Task.Run(() =>
+                    {
+                        var res = RunUpdateCheckSync(false);
+                        if (JsonUtil.GetBool(res, "ok") && JsonUtil.GetBool(res, "hasUpdate"))
+                            SendQuickAction(new Dictionary<string, object> { { "type", "open-update" } });
+                        else if (JsonUtil.GetBool(res, "ok"))
+                            SendQuickAction(new Dictionary<string, object> { { "type", "toast" }, { "message", "当前已是最新版本 v" + APP_VERSION } });
+                        else
+                            SendQuickAction(new Dictionary<string, object> { { "type", "toast" }, { "message", "检查更新失败：" + JsonUtil.GetStr(res, "error", "请检查网络") } });
+                    });
+                });
+            }
             menu.Items.Add("退出 WinBob", null, (s, e) => QuitApp());
 
             if (_tray.ContextMenuStrip != null) _tray.ContextMenuStrip.Dispose();
@@ -231,9 +270,46 @@ namespace WinBobLite
             _isQuitting = true;
             _outsideTimer.Stop();
             _revealTimer.Stop();
+            _updateTimer.Stop();
             UnregisterAllHotkeys();
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
             Application.Exit();
+        }
+
+        void SendUpdateEvent(Dictionary<string, object> payload)
+        {
+            PostWebMessage(new Dictionary<string, object> { { "kind", "update-event" }, { "payload", payload } });
+        }
+
+        Dictionary<string, object> RunUpdateCheckSync(bool silent)
+        {
+            var cfg = ConfigStore.LoadConfig();
+            var gen = JsonUtil.GetDict(cfg, "general");
+            if (silent && gen.ContainsKey("autoCheckUpdate") && !JsonUtil.GetBool(gen, "autoCheckUpdate", true))
+            {
+                return null;
+            }
+            string proxyUrl = JsonUtil.GetStr(gen, "proxyUrl", "");
+            var res = AutoUpdater.CheckForUpdates(APP_VERSION, proxyUrl);
+            if (JsonUtil.GetBool(res, "ok"))
+            {
+                _latestUpdateInfo = res;
+                try { if (IsHandleCreated && !IsDisposed) BeginInvoke((Action)RebuildTrayMenu); } catch { }
+                if (JsonUtil.GetBool(res, "hasUpdate"))
+                {
+                    SendUpdateEvent(new Dictionary<string, object> { { "type", "available" }, { "info", res } });
+                }
+            }
+            else if (!silent)
+            {
+                SendUpdateEvent(new Dictionary<string, object> { { "type", "error" }, { "error", JsonUtil.GetStr(res, "error", "检查更新失败") } });
+            }
+            return res;
+        }
+
+        void RunUpdateCheckAsync(bool silent)
+        {
+            Task.Run(() => RunUpdateCheckSync(silent));
         }
 
         void OpenExternal(string url)
@@ -476,6 +552,7 @@ namespace WinBobLite
   let callSeq = 1;
   const transListeners = [];
   const actionListeners = [];
+  const updateListeners = [];
 
   window.chrome.webview.addEventListener('message', (ev) => {
     const msg = typeof ev.data === 'string' ? JSON.parse(ev.data) : ev.data;
@@ -491,6 +568,8 @@ namespace WinBobLite
       for (const fn of transListeners) fn(msg.payload);
     } else if (msg.kind === 'quick-action') {
       for (const fn of actionListeners) fn(msg.payload);
+    } else if (msg.kind === 'update-event') {
+      for (const fn of updateListeners) fn(msg.payload);
     }
   });
 
@@ -517,6 +596,9 @@ namespace WinBobLite
     onQuickAction: (cb) => { actionListeners.push(cb); },
     windowControl: (action, payload) => invoke('windowControl', { action, payload }),
     setAutoStart: (enabled) => invoke('setAutoStart', { enabled }),
+    checkUpdate: () => invoke('checkUpdate'),
+    startUpdate: () => invoke('startUpdate'),
+    onUpdateEvent: (cb) => { updateListeners.push(cb); },
     openExternal: (url) => invoke('openExternal', { url })
   };
 
@@ -622,6 +704,9 @@ namespace WinBobLite
                         { "pinned", _isPinned },
                         { "autoStart", NativeServices.GetAutoStart() },
                         { "autoStartBlocked", NativeServices.IsAutoStartDisabledBySystem() },
+                        { "updateInfo", _latestUpdateInfo },
+                        { "canSelfUpdate", true },
+                        { "updatedFrom", _updatedFrom },
                         { "hotkeyStatus", _hotkeyStatus }
                     };
                 }
@@ -655,6 +740,25 @@ namespace WinBobLite
                 case "openExternal":
                     OpenExternal(JsonUtil.GetStr(payload, "url"));
                     return new Dictionary<string, object> { { "ok", true } };
+
+                case "checkUpdate":
+                    return RunUpdateCheckSync(false);
+
+                case "startUpdate":
+                {
+                    var cfg = ConfigStore.LoadConfig();
+                    string proxyUrl = JsonUtil.GetStr(JsonUtil.GetDict(cfg, "general"), "proxyUrl", "");
+                    return AutoUpdater.DownloadAndApplyUpdate(
+                        _latestUpdateInfo,
+                        APP_VERSION,
+                        proxyUrl,
+                        (ev) =>
+                        {
+                            ev["type"] = "progress";
+                            SendUpdateEvent(ev);
+                        },
+                        () => BeginInvoke((Action)QuitApp));
+                }
 
                 case "setAutoStart":
                 {
@@ -894,15 +998,19 @@ namespace WinBobLite
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
                 bool isAutoStart = false;
+                string updatedFrom = "";
                 foreach (string a in args)
                 {
                     if (string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "--hidden", StringComparison.OrdinalIgnoreCase))
                     {
                         isAutoStart = true;
-                        break;
+                    }
+                    else if (a.StartsWith("--updated-from=", StringComparison.OrdinalIgnoreCase))
+                    {
+                        updatedFrom = a.Substring("--updated-from=".Length).Trim();
                     }
                 }
-                Application.Run(new MainForm(wakeMsg, isAutoStart));
+                Application.Run(new MainForm(wakeMsg, isAutoStart, updatedFrom));
             }
         }
 

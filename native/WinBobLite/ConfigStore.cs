@@ -130,6 +130,7 @@ namespace WinBobLite
                         { "alwaysOnTop", false },
                         { "autoTranslate", true },
                         { "autoTranslateDelay", 300 },
+                        { "autoCheckUpdate", true },
                         { "ocrMode", "local" },
                         { "defaultTargetLang", "zh" },
                         { "pluginOrder", new object[0] },

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, screen, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, globalShortcut, ipcMain, Tray, Menu, screen, nativeImage, shell, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { execFile, spawn } = require('child_process');
@@ -45,12 +45,17 @@ const { getAllPlugins, getPluginById, getPluginsMetadata, CUSTOM_DIR } = require
 const { runWindowsLocalOcr, runAiVisionOcr } = require('../lib/ocrService');
 const rapidOcr = require('../lib/rapidOcrDaemon');
 const { createAutoStartManager } = require('../lib/autoStart');
+const { createUpdater } = require('../lib/updater');
 
 const HELPER_EXE = path.join(ROOT_DIR, 'bin', 'WinBobHelper.exe');
 const TEMP_DIR = path.join(DATA_DIR, 'tmp');
 const ICON_PATH = path.join(ROOT_DIR, 'assets', 'icon.png');
 const TRAY_ICON_PATH = path.join(ROOT_DIR, 'assets', 'tray.png');
 const IS_AUTOSTART = process.argv.includes('--autostart') || process.argv.includes('--hidden');
+const UPDATED_FROM = (() => {
+  const arg = process.argv.find((a) => /^--updated-from=/i.test(a));
+  return arg ? arg.slice('--updated-from='.length).trim() : '';
+})();
 
 app.setName('WinBob');
 if (process.platform === 'win32') app.setAppUserModelId('WinBob');
@@ -101,6 +106,43 @@ const autoStartManager = createAutoStartManager({
 });
 let autoStartState = { enabled: false, disabledBySystem: false, command: '' };
 let autoStartReadyPromise = Promise.resolve(autoStartState);
+let latestUpdateInfo = null;
+let updateCheckTimer = null;
+
+function sendUpdateEvent(payload) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('update:event', payload);
+  }
+}
+
+const updater = createUpdater({
+  currentVersion: APP_VERSION,
+  isPackaged: app.isPackaged,
+  installDir: path.dirname(process.execPath),
+  dataDir: DATA_DIR,
+  edition: 'full',
+  getProxyUrl: () => loadConfig().general?.proxyUrl || '',
+  resolveProxy: (url) => session.defaultSession.resolveProxy(url),
+  onProgress: (ev) => sendUpdateEvent({ type: 'progress', ...ev }),
+  onQuitAndApply: () => {
+    isQuitting = true;
+    app.quit();
+  }
+});
+
+async function runUpdateCheck({ silent = false } = {}) {
+  const res = await updater.checkForUpdates();
+  if (res && res.ok) {
+    latestUpdateInfo = res;
+    if (rebuildTrayMenu) rebuildTrayMenu();
+    if (res.hasUpdate) {
+      sendUpdateEvent({ type: 'available', info: res });
+    }
+  } else if (!silent && res) {
+    sendUpdateEvent({ type: 'error', error: res.error || '检查更新失败' });
+  }
+  return res;
+}
 let currentTranslatePrefs = {
   from: 'auto',
   to: loadConfig().general?.defaultTargetLang || 'zh',
@@ -799,7 +841,32 @@ function createTray() {
         }
       },
       { type: 'separator' },
-      { label: `版本 v${APP_VERSION} · 检查更新 / 历史版本`, click: () => shell.openExternal(RELEASES_URL) },
+      (latestUpdateInfo && latestUpdateInfo.hasUpdate)
+        ? {
+            label: `发现新版本 v${latestUpdateInfo.latestVersion} · 点击立即更新`,
+            click: () => {
+              showMainWindow({ nearCursor: false, focusInput: false, clearFirst: false });
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('app:quick-action', { type: 'open-update' });
+              }
+            }
+          }
+        : {
+            label: `版本 v${APP_VERSION} · 检查更新`,
+            click: () => {
+              showMainWindow({ nearCursor: false, focusInput: false, clearFirst: false });
+              runUpdateCheck({ silent: false }).then((res) => {
+                if (!mainWindow || mainWindow.isDestroyed()) return;
+                if (res && res.ok && res.hasUpdate) {
+                  mainWindow.webContents.send('app:quick-action', { type: 'open-update' });
+                } else if (res && res.ok) {
+                  mainWindow.webContents.send('app:quick-action', { type: 'toast', message: `当前已是最新版本 v${APP_VERSION}` });
+                } else {
+                  mainWindow.webContents.send('app:quick-action', { type: 'toast', message: `检查更新失败：${res?.error || '请检查网络'}` });
+                }
+              }).catch(() => {});
+            }
+          },
       { label: '退出 WinBob', click: () => { isQuitting = true; app.quit(); } }
     ]);
   };
@@ -831,11 +898,16 @@ ipcMain.handle('app:bootstrap', async () => {
     pinned: isPinned,
     autoStart: autoStartState.enabled,
     autoStartBlocked: autoStartState.disabledBySystem,
+    updateInfo: latestUpdateInfo,
+    canSelfUpdate: app.isPackaged,
+    updatedFrom: UPDATED_FROM,
     hotkeyStatus: lastRegisteredStatus
   };
 });
 
 ipcMain.handle('app:set-autostart', async (_, enabled) => applyAutoStart(Boolean(enabled)));
+ipcMain.handle('update:check', () => runUpdateCheck({ silent: false }));
+ipcMain.handle('update:start', async () => updater.downloadAndApplyUpdate(latestUpdateInfo));
 
 ipcMain.handle('app:open-external', (_, url) => {
   if (/^https?:\/\//i.test(String(url || ''))) {
@@ -1215,9 +1287,28 @@ app.whenReady().then(() => {
   setTimeout(() => {
     if (!isQuitting && !snipWindow) createSnipWindow();
   }, IS_AUTOSTART ? 3000 : 900);
+
+  // Silent background update check (6s after startup, then every 6 hours)
+  if (cfg.general?.autoCheckUpdate !== false) {
+    setTimeout(() => {
+      if (!isQuitting && loadConfig().general?.autoCheckUpdate !== false) {
+        runUpdateCheck({ silent: true }).catch(() => {});
+      }
+    }, 6000);
+  }
+  updateCheckTimer = setInterval(() => {
+    if (!isQuitting && loadConfig().general?.autoCheckUpdate !== false) {
+      runUpdateCheck({ silent: true }).catch(() => {});
+    }
+  }, 6 * 60 * 60 * 1000);
+  if (updateCheckTimer.unref) updateCheckTimer.unref();
 });
 
 app.on('will-quit', () => {
+  if (updateCheckTimer) {
+    clearInterval(updateCheckTimer);
+    updateCheckTimer = null;
+  }
   stopOutsidePoller();
   stopHelperDaemon();
   rapidOcr.stop();

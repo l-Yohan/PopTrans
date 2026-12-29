@@ -21,6 +21,23 @@ if (-not (Test-Path $GhExe)) {
 
 Set-Location $RootDir
 
+# Auto-detect Windows system proxy (e.g. Clash) when env proxy is unset
+$GitProxyArgs = @()
+if (-not $env:HTTPS_PROXY -and -not $env:HTTP_PROXY) {
+  try {
+    $ie = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
+    if ($ie -and $ie.ProxyEnable -eq 1 -and -not [string]::IsNullOrWhiteSpace($ie.ProxyServer)) {
+      $ps = $ie.ProxyServer.Trim()
+      if ($ps -notmatch '^https?://') { $ps = "http://$ps" }
+      $env:HTTP_PROXY = $ps
+      $env:HTTPS_PROXY = $ps
+      $env:ALL_PROXY = $ps
+      $GitProxyArgs = @('-c', "http.proxy=$ps", '-c', "https.proxy=$ps")
+      Write-Host "[Proxy] Using Windows system proxy: $ps"
+    }
+  } catch {}
+}
+
 $existingTag = git tag -l $Tag
 if ($existingTag) {
   throw "Tag $Tag already exists! Every version is preserved — pick a newer version number."
@@ -98,9 +115,9 @@ Write-Host "[6/7] Committing, tagging $Tag, and pushing to GitHub..."
 git commit -m "chore: release $Tag"
 if ($LASTEXITCODE -ne 0) { throw "git commit failed." }
 git tag -a $Tag -m "WinBob $Tag"
-git push origin main
+git @GitProxyArgs push origin main
 if ($LASTEXITCODE -ne 0) { throw "git push main failed." }
-git push origin $Tag
+git @GitProxyArgs push origin $Tag
 if ($LASTEXITCODE -ne 0) { throw "git push tag failed." }
 
 Write-Host "[7/7] Publishing GitHub Release $Tag with BOTH Lite & Full packages..."

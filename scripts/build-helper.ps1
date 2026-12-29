@@ -16,7 +16,7 @@ if (-not (Test-Path $csc)) {
 New-Item -ItemType Directory -Path (Split-Path $OutExe) -Force | Out-Null
 
 & $csc /nologo /optimize+ /target:exe "/out:$OutExe" `
-  /r:System.Drawing.dll /r:System.Windows.Forms.dll `
+  /r:System.Drawing.dll `
   "/r:$fw\System.Runtime.dll" `
   "/r:$wm\Windows.Foundation.winmd" `
   "/r:$wm\Windows.Graphics.winmd" `

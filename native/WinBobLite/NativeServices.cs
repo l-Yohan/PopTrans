@@ -535,29 +535,139 @@ namespace WinBobLite
             }
         }
 
-        public static bool GetAutoStart()
+        const string AutoStartRunSubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string AutoStartApprovedSubKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+        const string AutoStartValueName = "WinBob";
+        static readonly string[] LegacyAutoStartNames = new[] { "electron.app.Electron", "electron.app.WinBob", "electron.app.winbob-translator" };
+
+        public static string GetAutoStartExpectedCommand()
+        {
+            return "\"" + Application.ExecutablePath + "\" --autostart";
+        }
+
+        public static bool IsAutoStartDisabledBySystem()
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", false))
+                using (var key = Registry.CurrentUser.OpenSubKey(AutoStartApprovedSubKey, false))
                 {
                     if (key == null) return false;
-                    object val = key.GetValue("WinBob");
-                    return val != null && !string.IsNullOrWhiteSpace(Convert.ToString(val));
+                    var bytes = key.GetValue(AutoStartValueName) as byte[];
+                    return bytes != null && bytes.Length > 0 && ((bytes[0] & 1) == 1);
                 }
             }
             catch { return false; }
         }
 
-        public static void SetAutoStart(bool enable)
+        static bool CleanupLegacyAutoStart(RegistryKey runKey, RegistryKey approvedKey, out bool anyLegacyDisabled)
+        {
+            bool cleaned = false;
+            anyLegacyDisabled = false;
+            if (runKey == null) return false;
+            string appDir = (ConfigStore.AppDir ?? "").TrimEnd('\\', '/');
+            if (string.IsNullOrEmpty(appDir)) return false;
+
+            foreach (string legacyName in LegacyAutoStartNames)
+            {
+                string val = Convert.ToString(runKey.GetValue(legacyName, ""));
+                if (!string.IsNullOrWhiteSpace(val) && val.IndexOf(appDir, StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    if (approvedKey != null)
+                    {
+                        var bytes = approvedKey.GetValue(legacyName) as byte[];
+                        if (bytes != null && bytes.Length > 0 && ((bytes[0] & 1) == 1)) anyLegacyDisabled = true;
+                        approvedKey.DeleteValue(legacyName, false);
+                    }
+                    runKey.DeleteValue(legacyName, false);
+                    cleaned = true;
+                }
+            }
+            return cleaned;
+        }
+
+        public static bool GetAutoStart()
         {
             try
             {
-                using (var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", true))
+                using (var key = Registry.CurrentUser.OpenSubKey(AutoStartRunSubKey, false))
                 {
-                    if (key == null) return;
-                    if (enable) key.SetValue("WinBob", "\"" + Application.ExecutablePath + "\"");
-                    else key.DeleteValue("WinBob", false);
+                    if (key == null) return false;
+                    object val = key.GetValue(AutoStartValueName);
+                    return val != null && !string.IsNullOrWhiteSpace(Convert.ToString(val)) && !IsAutoStartDisabledBySystem();
+                }
+            }
+            catch { return false; }
+        }
+
+        public static bool SetAutoStart(bool enable)
+        {
+            try
+            {
+                using (var runKey = Registry.CurrentUser.CreateSubKey(AutoStartRunSubKey, true))
+                using (var approvedKey = Registry.CurrentUser.OpenSubKey(AutoStartApprovedSubKey, true))
+                {
+                    if (runKey == null) return false;
+                    bool ignored;
+                    CleanupLegacyAutoStart(runKey, approvedKey, out ignored);
+                    if (enable)
+                    {
+                        string expected = GetAutoStartExpectedCommand();
+                        runKey.SetValue(AutoStartValueName, expected, RegistryValueKind.String);
+                        if (approvedKey != null) approvedKey.DeleteValue(AutoStartValueName, false);
+                        string readBack = Convert.ToString(runKey.GetValue(AutoStartValueName, "")).Trim();
+                        return string.Equals(readBack, expected, StringComparison.OrdinalIgnoreCase);
+                    }
+                    else
+                    {
+                        runKey.DeleteValue(AutoStartValueName, false);
+                        if (approvedKey != null) approvedKey.DeleteValue(AutoStartValueName, false);
+                        object readBack = runKey.GetValue(AutoStartValueName, null);
+                        return readBack == null || string.IsNullOrWhiteSpace(Convert.ToString(readBack));
+                    }
+                }
+            }
+            catch { return false; }
+        }
+
+        public static void ReconcileAutoStart(Dictionary<string, object> cfg)
+        {
+            try
+            {
+                var gen = JsonUtil.GetDict(cfg, "general");
+                bool hasCfgFlag = gen != null && gen.ContainsKey("autoStart") && gen["autoStart"] != null;
+                bool cfgEnabled = hasCfgFlag && JsonUtil.GetBool(gen, "autoStart", false);
+                string expected = GetAutoStartExpectedCommand();
+
+                using (var runKey = Registry.CurrentUser.CreateSubKey(AutoStartRunSubKey, true))
+                using (var approvedKey = Registry.CurrentUser.OpenSubKey(AutoStartApprovedSubKey, true))
+                {
+                    if (runKey == null) return;
+                    bool legacyDisabled;
+                    bool cleanedLegacy = CleanupLegacyAutoStart(runKey, approvedKey, out legacyDisabled);
+
+                    string current = Convert.ToString(runKey.GetValue(AutoStartValueName, "")).Trim();
+                    bool hasCurrent = !string.IsNullOrWhiteSpace(current);
+                    bool disabledBySys = IsAutoStartDisabledBySystem();
+
+                    if (cleanedLegacy && !hasCurrent && !legacyDisabled && (!hasCfgFlag || cfgEnabled))
+                    {
+                        runKey.SetValue(AutoStartValueName, expected, RegistryValueKind.String);
+                        if (approvedKey != null) approvedKey.DeleteValue(AutoStartValueName, false);
+                        ConfigStore.SaveConfig(new Dictionary<string, object> { { "general", new Dictionary<string, object> { { "autoStart", true } } } });
+                        return;
+                    }
+
+                    if (hasCurrent)
+                    {
+                        if (!disabledBySys && !string.Equals(current, expected, StringComparison.OrdinalIgnoreCase))
+                        {
+                            runKey.SetValue(AutoStartValueName, expected, RegistryValueKind.String);
+                        }
+                    }
+                    else if (hasCfgFlag && cfgEnabled && !disabledBySys)
+                    {
+                        runKey.SetValue(AutoStartValueName, expected, RegistryValueKind.String);
+                    }
                 }
             }
             catch { }

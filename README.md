@@ -2,10 +2,10 @@
 
 灵感源自 macOS **Bob**，专为 Windows 打造的轻量、高性能、高颜值液态水滴玻璃（Liquid Droplet Glass）桌面翻译软件。
 
-> **双版本免安装绿色便携包**：前往右侧 **[Releases](https://github.com/l-Yohan/WinBob/releases/latest)** 按需自选：
-> - **极致轻量版（推荐，~0.6 MB）**：`WinBob-v2.1.0-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
-> - **独立全量版（精简 Electron，~80 MB）**：`WinBob-v2.1.0-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 支持外部 JS 自定义插件热加载。
-> 两版界面、快捷键、12 个内置翻译引擎、35ms 离线截图 OCR 及 `data/config.json` 配置 **100% 互通**。
+> **双版本免安装绿色便携包**：前往右侧 **[Releases](https://github.com/l-Yohan/WinBob/releases/latest)** 按需自选，下载解压后**双击 `WinBob.exe` 即可直接使用**：
+> - **极致轻量版（推荐，~0.3 MB）**：`WinBob-v2.2.0-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
+> - **独立全量版（精简 Electron，~110 MB）**：`WinBob-v2.2.0-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载。
+> 两版界面（6 套主题含「液态玻璃」）、快捷键、12 个内置翻译引擎、开机静默自启及 `data/config.json` 配置 **100% 互通**。
 
 ---
 
@@ -18,9 +18,9 @@
   - **填 AppKey 扩展**：小牛翻译（NiuTrans）、AI 语境大模型（DeepSeek / OpenAI / 通义千问 / 智谱 / Kimi / 硅基流动 / Gemini / 本地 Ollama，支持流式输出与标准/学术/口语风格）、彩云小译、腾讯翻译君、火山翻译、阿里云翻译、DeepL / DeepLX、百度翻译、有道智云
   - **译文结果自由排序**：支持在译文卡片直接拖拽标题栏或点 `↑ ↓` 排序，也支持一键切换 **「自定义顺序 / 速度优先」**，自动持久化记住。
   - **外部插件热加载**：支持向 `custom-plugins/` 放入自定义 JS 插件免重启扩展。
-- **5 套液态水滴玻璃主题 & 零卡顿性能**：
-  - 内置「液态极光 / 落日樱霞 / 翡翠冰川 / 暗夜黑曜 / 赛博霓虹」5 套静态高性能视觉主题
-  - 输入防抖自动翻译 + 100 条 LRU 内存缓存 0ms 秒出 + 单实例锁 + 系统托盘开机自启
+- **6 套液态水滴玻璃主题 & 零卡顿性能**：
+  - 内置「液态玻璃 / 液态极光 / 落日樱霞 / 翡翠冰川 / 暗夜黑曜 / 赛博霓虹」6 套高性能视觉主题，支持零闪烁原子渲染弹出
+  - 输入防抖自动翻译 + 100 条 LRU 内存缓存 0ms 秒出 + 单实例锁 + **开机静默驻留托盘自启**（设置中心与托盘菜单双向同步）
 
 ---
 
@@ -41,12 +41,12 @@
 
 ## 其他电脑快速下载使用
 
-1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.0.0-win-x64.zip`。
+1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.2.0-win-x64-full.zip`（含 PP-OCRv4 高精度离线 OCR）或 `WinBob-v2.2.0-win-x64-lite.zip`（极致轻量）。
 2. 解压到任意文件夹（例如 `D:\WinBob`）。
 3. 双击 **`WinBob.exe`** 启动：
    - 所有配置、历史与缓存自动保存在同目录 `data/` 下，不污染系统盘；
-   - 点击右上角「插件」可配置小牛翻译、DeepSeek 等 API Key；
-   - 右键点击任务栏托盘图标可一键开启「开机自动启动」。
+   - 点击右上角「插件」可配置小牛翻译、DeepSeek 等 API Key（付费 Key 不会随发布包公开）；
+   - 在设置中心「主题与常规」或右键点击任务栏托盘图标，可一键开启「开机自动启动（静默驻留托盘）」。
 
 ---
 
@@ -72,17 +72,19 @@ npm run build:portable
 
 ---
 
-## 版本管理与迭代发布（每版永久保留）
+## 推送即发版规则与版本管理（每版永久保留）
+
+本项目约定（详见 [GEMINI.md](./GEMINI.md)）：**每次推送远程更新时，都必须同步构建并发布可直接运行的 `Lite` + `Full` 双版本便携包到 GitHub Releases**，确保其他电脑下载解压后双击 `WinBob.exe` 即可直接使用。
 
 每次版本迭代都会自动：
 1. 递增 `package.json` 版本号并写入 [CHANGELOG.md](./CHANGELOG.md)；
-2. 打包全新的版本化便携包 `dist/WinBob-v<版本号>-win-x64.zip`（保留本地所有历史版本压缩包）；
-3. 创建不可变的 Git Tag（如 `v2.0.0`、`v2.0.1`）并推送至 GitHub；
+2. 打包全新的版本化 `Lite` 与 `Full` 便携包（保留本地所有历史版本压缩包，自动校验不含 `data/` 隐私文件）；
+3. 创建不可变的 Git Tag（如 `v2.1.0`、`v2.2.0`）并推送至 GitHub；
 4. 发布独立的 GitHub Release，**不会覆盖旧版本**，历史版本均可随时在 [Releases](https://github.com/l-Yohan/WinBob/releases) 回溯下载。
 
 一键发布新版本示例：
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-version.ps1 -Version 2.0.2 -Summary "优化划词速度与新增翻译插件"
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts/release-version.ps1 -Version 2.2.1 -Summary "优化划词速度与新增翻译插件"
 ```
 

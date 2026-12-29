@@ -34,6 +34,7 @@ namespace WinBobLite
         const int HOTKEY_TOGGLE = 9003;
 
         private readonly uint _wakeMsg;
+        private readonly bool _isAutoStart;
         private WebView2 _webView;
         private NotifyIcon _tray;
         private bool _isPinned = false;
@@ -56,10 +57,12 @@ namespace WinBobLite
             { "wide", new Size(624, 648) }
         };
 
-        public MainForm(uint wakeMsg)
+        public MainForm(uint wakeMsg, bool isAutoStart = false)
         {
             _wakeMsg = wakeMsg;
+            _isAutoStart = isAutoStart;
             var cfg = ConfigStore.LoadConfig();
+            NativeServices.ReconcileAutoStart(cfg);
             var gen = JsonUtil.GetDict(cfg, "general");
             _isPinned = JsonUtil.GetBool(gen, "alwaysOnTop", false);
             Size dims = GetConfiguredSize(gen);
@@ -196,8 +199,23 @@ namespace WinBobLite
             };
             menu.Items.Add(pinItem);
 
-            var autoItem = new ToolStripMenuItem("开机自动启动") { Checked = NativeServices.GetAutoStart() };
-            autoItem.Click += (s, e) => { NativeServices.SetAutoStart(!autoItem.Checked); RebuildTrayMenu(); };
+            var autoItem = new ToolStripMenuItem("开机自动启动（静默驻留托盘）") { Checked = NativeServices.GetAutoStart() };
+            autoItem.Click += (s, e) =>
+            {
+                bool target = !autoItem.Checked;
+                if (NativeServices.SetAutoStart(target))
+                {
+                    bool enabled = NativeServices.GetAutoStart();
+                    bool blocked = NativeServices.IsAutoStartDisabledBySystem();
+                    ConfigStore.SaveConfig(new Dictionary<string, object> { { "general", new Dictionary<string, object> { { "autoStart", enabled } } } });
+                    SendQuickAction(new Dictionary<string, object> { { "type", "autoStart-sync" }, { "enabled", enabled }, { "disabledBySystem", blocked } });
+                }
+                else
+                {
+                    SendQuickAction(new Dictionary<string, object> { { "type", "toast" }, { "message", "设置开机自启失败" } });
+                }
+                RebuildTrayMenu();
+            };
             menu.Items.Add(autoItem);
 
             menu.Items.Add(new ToolStripSeparator());
@@ -498,6 +516,7 @@ namespace WinBobLite
     onTranslateEvent: (cb) => { transListeners.push(cb); },
     onQuickAction: (cb) => { actionListeners.push(cb); },
     windowControl: (action, payload) => invoke('windowControl', { action, payload }),
+    setAutoStart: (enabled) => invoke('setAutoStart', { enabled }),
     openExternal: (url) => invoke('openExternal', { url })
   };
 
@@ -516,7 +535,8 @@ namespace WinBobLite
                 if (!_webReady)
                 {
                     _webReady = true;
-                    ShowPopup(false, true, true, null);
+                    if (_isAutoStart) Hide();
+                    else ShowPopup(false, true, true, null);
                 }
             };
             core.Navigate("https://app.winbob.local/index.html");
@@ -600,6 +620,8 @@ namespace WinBobLite
                         { "defaultShortcuts", ConfigStore.DefaultShortcuts() },
                         { "customPluginDir", "Lite 精简版已内置全部 12 个主流引擎（如需 JS 外部插件请下载 Full 全量版）" },
                         { "pinned", _isPinned },
+                        { "autoStart", NativeServices.GetAutoStart() },
+                        { "autoStartBlocked", NativeServices.IsAutoStartDisabledBySystem() },
                         { "hotkeyStatus", _hotkeyStatus }
                     };
                 }
@@ -633,6 +655,26 @@ namespace WinBobLite
                 case "openExternal":
                     OpenExternal(JsonUtil.GetStr(payload, "url"));
                     return new Dictionary<string, object> { { "ok", true } };
+
+                case "setAutoStart":
+                {
+                    bool enable = JsonUtil.GetBool(payload, "enabled", false);
+                    bool ok = NativeServices.SetAutoStart(enable);
+                    bool current = NativeServices.GetAutoStart();
+                    bool blocked = NativeServices.IsAutoStartDisabledBySystem();
+                    if (ok)
+                    {
+                        ConfigStore.SaveConfig(new Dictionary<string, object> { { "general", new Dictionary<string, object> { { "autoStart", current } } } });
+                        Invoke((Action)RebuildTrayMenu);
+                    }
+                    return new Dictionary<string, object>
+                    {
+                        { "ok", ok },
+                        { "enabled", current },
+                        { "disabledBySystem", blocked },
+                        { "error", ok ? "" : "注册表写入或校验失败" }
+                    };
+                }
 
                 case "windowControl":
                 {
@@ -851,7 +893,16 @@ namespace WinBobLite
                 }
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
-                Application.Run(new MainForm(wakeMsg));
+                bool isAutoStart = false;
+                foreach (string a in args)
+                {
+                    if (string.Equals(a, "--autostart", StringComparison.OrdinalIgnoreCase) || string.Equals(a, "--hidden", StringComparison.OrdinalIgnoreCase))
+                    {
+                        isAutoStart = true;
+                        break;
+                    }
+                }
+                Application.Run(new MainForm(wakeMsg, isAutoStart));
             }
         }
 

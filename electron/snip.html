@@ -65,16 +65,45 @@
     const selBox = document.getElementById('selBox');
     const sizeBadge = document.getElementById('sizeBadge');
 
-    let startX = 0, startY = 0, dragging = false;
+    let startX = 0, startY = 0, dragging = false, currentSeq = 0;
+
+    ipcRenderer.on('snip:reset', () => {
+      dragging = false;
+      selBox.style.display = 'none';
+      dimMask.style.display = 'block';
+      bgImg.onload = null;
+      bgImg.onerror = null;
+      bgImg.removeAttribute('src');
+    });
 
     ipcRenderer.on('snip:init', (_, data) => {
+      currentSeq = data.seq || 0;
+      const seq = currentSeq;
+      dragging = false;
       selBox.style.display = 'none';
       dimMask.style.display = 'block';
       sizeBadge.textContent = '拖动鼠标框选要 OCR 翻译的区域 · 按 Esc 或右键取消';
-      bgImg.onload = () => ipcRenderer.send('snip:ready');
-      bgImg.onerror = () => ipcRenderer.send('snip:ready');
+
+      const notifyReady = () => {
+        if (seq !== currentSeq) return;
+        requestAnimationFrame(() => {
+          if (seq === currentSeq) ipcRenderer.send('snip:ready', seq);
+        });
+      };
+
+      bgImg.onload = () => {
+        if (typeof bgImg.decode === 'function') {
+          bgImg.decode().then(notifyReady, notifyReady);
+        } else {
+          notifyReady();
+        }
+      };
+      bgImg.onerror = notifyReady;
       bgImg.src = data.imageUrl;
-      if (bgImg.complete && bgImg.naturalWidth > 0) ipcRenderer.send('snip:ready');
+      if (bgImg.complete && bgImg.naturalWidth > 0) {
+        if (typeof bgImg.decode === 'function') bgImg.decode().then(notifyReady, notifyReady);
+        else notifyReady();
+      }
     });
 
     function cancel() {

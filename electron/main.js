@@ -43,14 +43,25 @@ if (app.isPackaged) {
 const { loadConfig, saveConfig, loadHistory, addHistory, clearHistory, DEFAULT_SHORTCUTS } = require('../lib/configStore');
 const { getAllPlugins, getPluginById, getPluginsMetadata, CUSTOM_DIR } = require('../plugins');
 const { runWindowsLocalOcr, runAiVisionOcr } = require('../lib/ocrService');
+const rapidOcr = require('../lib/rapidOcrDaemon');
+const { createAutoStartManager } = require('../lib/autoStart');
 
 const HELPER_EXE = path.join(ROOT_DIR, 'bin', 'WinBobHelper.exe');
 const TEMP_DIR = path.join(DATA_DIR, 'tmp');
 const ICON_PATH = path.join(ROOT_DIR, 'assets', 'icon.png');
 const TRAY_ICON_PATH = path.join(ROOT_DIR, 'assets', 'tray.png');
+const IS_AUTOSTART = process.argv.includes('--autostart') || process.argv.includes('--hidden');
+
+app.setName('WinBob');
+if (process.platform === 'win32') app.setAppUserModelId('WinBob');
 
 // Keep 100% of Chromium userData & cache strictly inside WinBob's portable data directory
 app.setPath('userData', path.join(DATA_DIR, 'userdata'));
+
+// Prevent Chromium from freezing/throttling hidden popup windows or discarding GPU surfaces after idle!
+app.commandLine.appendSwitch('disable-renderer-backgrounding');
+app.commandLine.appendSwitch('disable-background-timer-throttling');
+app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 
 // Enforce single instance (NEVER duplicate processes!)
 const gotLock = app.requestSingleInstanceLock();
@@ -61,6 +72,8 @@ if (!gotLock) {
 
 let mainWindow = null;
 let snipWindow = null;
+let snipWindowLoaded = false;
+let snipSeq = 0;
 let tray = null;
 let rebuildTrayMenu = null;
 let isPinned = false;
@@ -70,11 +83,29 @@ let lastShownAt = 0;
 let isHotkeyBusy = false;
 let lastHotkeyAt = 0;
 let lastRegisteredStatus = {};
-let outsidePoller = null;
 let helperDaemon = null;
 let helperDaemonReady = false;
 let helperPending = null;
+let helperQueue = [];
 let helperBuf = '';
+let helperKeepWarmTimer = null;
+let revealSeq = 0;
+let isRevealing = false;
+let revealFallbackTimer = null;
+let pendingFocusInput = false;
+let activeOcrSeq = 0;
+const autoStartManager = createAutoStartManager({
+  isPackaged: app.isPackaged,
+  execPath: process.execPath,
+  rootDir: ROOT_DIR
+});
+let autoStartState = { enabled: false, disabledBySystem: false, command: '' };
+let autoStartReadyPromise = Promise.resolve(autoStartState);
+let currentTranslatePrefs = {
+  from: 'auto',
+  to: loadConfig().general?.defaultTargetLang || 'zh',
+  tone: 'standard'
+};
 const GRAB_LOG_PATH = path.join(DATA_DIR, 'grab.log');
 
 function appendGrabLog(info) {
@@ -90,7 +121,33 @@ function appendGrabLog(info) {
   } catch {}
 }
 
+function flushHelperQueue() {
+  if (!helperDaemon || !helperDaemonReady || helperPending || helperQueue.length === 0) return;
+  const item = helperQueue.shift();
+  const timer = setTimeout(() => {
+    if (helperPending && helperPending.timer === timer) {
+      helperPending = null;
+      stopHelperDaemon();
+      startHelperDaemon();
+      item.reject(new Error('helper timeout'));
+    }
+  }, item.timeoutMs);
+  helperPending = { resolve: item.resolve, reject: item.reject, timer };
+  try {
+    helperDaemon.stdin.write(item.cmdLine + '\n');
+  } catch (err) {
+    clearTimeout(timer);
+    helperPending = null;
+    item.reject(err);
+    flushHelperQueue();
+  }
+}
+
 function stopHelperDaemon() {
+  if (helperKeepWarmTimer) {
+    clearInterval(helperKeepWarmTimer);
+    helperKeepWarmTimer = null;
+  }
   if (helperDaemon) {
     try { helperDaemon.kill(); } catch {}
     helperDaemon = null;
@@ -100,6 +157,10 @@ function stopHelperDaemon() {
     clearTimeout(helperPending.timer);
     helperPending.reject(new Error('helper stopped'));
     helperPending = null;
+  }
+  while (helperQueue.length > 0) {
+    const q = helperQueue.shift();
+    q.reject(new Error('helper stopped'));
   }
 }
 
@@ -121,6 +182,13 @@ function startHelperDaemon() {
         const msg = JSON.parse(line);
         if (msg.ready) {
           helperDaemonReady = true;
+          flushHelperQueue();
+          continue;
+        }
+        if (msg.event === 'outside-click') {
+          if (!isPinned && !isQuitting && !isRevealing && (!snipWindow || !snipWindow.isVisible())) {
+            hideMainWindow();
+          }
           continue;
         }
         if (helperPending) {
@@ -128,6 +196,7 @@ function startHelperDaemon() {
           helperPending = null;
           clearTimeout(p.timer);
           p.resolve(msg);
+          flushHelperQueue();
         }
       } catch {}
     }
@@ -144,29 +213,34 @@ function startHelperDaemon() {
       clearTimeout(p.timer);
       p.reject(new Error('helper exited'));
     }
+    while (helperQueue.length > 0) {
+      const q = helperQueue.shift();
+      q.reject(new Error('helper exited'));
+    }
   });
+
+  if (!helperKeepWarmTimer) {
+    // Keep WinBobHelper.exe working set hot in RAM so waking after hours of idle is instantaneous
+    helperKeepWarmTimer = setInterval(() => {
+      if (helperDaemon && helperDaemonReady && !helperPending && helperQueue.length === 0) {
+        callHelperDaemon('ping', 1200).catch(() => {});
+      }
+    }, 90000);
+    if (helperKeepWarmTimer.unref) helperKeepWarmTimer.unref();
+  }
 }
 
 function callHelperDaemon(cmdLine, timeoutMs = 2500) {
   return new Promise((resolve, reject) => {
     if (!helperDaemon || !helperDaemonReady) {
-      // Fallback to one-shot execFile if daemon not ready yet
       const parts = cmdLine.split(' ');
+      if (parts[0] === 'ping' || parts[0] === 'watch-outside' || parts[0] === 'stop-outside') {
+        return resolve({ ok: false });
+      }
       return runHelper([parts[0], ...(parts.length > 1 ? [cmdLine.slice(parts[0].length + 1)] : [])], timeoutMs).then(resolve, reject);
     }
-    if (helperPending) {
-      return reject(new Error('busy'));
-    }
-    const timer = setTimeout(() => {
-      if (helperPending && helperPending.timer === timer) {
-        helperPending = null;
-        stopHelperDaemon();
-        startHelperDaemon();
-        reject(new Error('helper timeout'));
-      }
-    }, timeoutMs);
-    helperPending = { resolve, reject, timer };
-    helperDaemon.stdin.write(cmdLine + '\n');
+    helperQueue.push({ cmdLine, timeoutMs, resolve, reject });
+    flushHelperQueue();
   });
 }
 
@@ -181,32 +255,16 @@ function getMainHwndInt() {
 }
 
 function stopOutsidePoller() {
-  if (outsidePoller) {
-    try { outsidePoller.kill(); } catch {}
-    outsidePoller = null;
+  if (helperDaemon && helperDaemonReady) {
+    callHelperDaemon('stop-outside', 1200).catch(() => {});
   }
 }
 
 function startOutsidePoller() {
-  stopOutsidePoller();
   if (isPinned || isQuitting || !mainWindow || mainWindow.isDestroyed()) return;
   const hwnd = getMainHwndInt();
-  if (!hwnd || !fs.existsSync(HELPER_EXE)) return;
-
-  const child = spawn(HELPER_EXE, ['poll-outside', hwnd], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
-  outsidePoller = child;
-  child.stdout.on('data', (chunk) => {
-    if (outsidePoller !== child) return;
-    if (String(chunk).includes('outside-click')) {
-      stopOutsidePoller();
-      if (!isPinned && !isQuitting && (!snipWindow || !snipWindow.isVisible())) {
-        hideMainWindow();
-      }
-    }
-  });
-  child.on('exit', () => {
-    if (outsidePoller === child) outsidePoller = null;
-  });
+  if (!hwnd || !helperDaemon || !helperDaemonReady) return;
+  callHelperDaemon(`watch-outside ${hwnd}`, 1200).catch(() => {});
 }
 
 const SIZE_MAP = {
@@ -235,16 +293,94 @@ function getWindowDimensions() {
   return SIZE_MAP[cfg.general?.windowSize] || SIZE_MAP.compact;
 }
 
-let revealTimer = null;
+function finishReveal(token) {
+  if (token !== revealSeq) return;
+  clearTimeout(revealFallbackTimer);
+  revealFallbackTimer = null;
+  isRevealing = false;
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (!mainWindow.isVisible()) mainWindow.show();
+  mainWindow.setOpacity(1);
+  mainWindow.focus();
+  lastShownAt = Date.now();
+  if (pendingFocusInput) {
+    pendingFocusInput = false;
+    mainWindow.webContents.send('app:quick-action', { type: 'focus-input' });
+  }
+  if (!isPinned) {
+    setTimeout(() => {
+      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !isPinned && !isRevealing) {
+        startOutsidePoller();
+      }
+    }, 120);
+  }
+}
 
-// Zero-flash single-frame reveal: renders fresh DOM at opacity 0 first, then reveals ONCE cleanly!
-function showMainWindow({ nearCursor = true, focusInput = false, clearFirst = false, translateText = null } = {}) {
+ipcMain.on('app:frame-ready', (_, token) => {
+  finishReveal(Number(token) || 0);
+});
+
+ipcMain.on('translate:prefs', (_, prefs) => {
+  if (!prefs || typeof prefs !== 'object') return;
+  if (prefs.from) currentTranslatePrefs.from = String(prefs.from);
+  if (prefs.to) currentTranslatePrefs.to = String(prefs.to);
+  if (prefs.tone) currentTranslatePrefs.tone = String(prefs.tone);
+});
+
+function prepareDirectTranslation(rawText) {
+  const text = String(rawText || '').trim();
+  const reqId = ++activeTranslateReqId;
+  const config = loadConfig();
+  const from = currentTranslatePrefs.from || 'auto';
+  const to = currentTranslatePrefs.to || config.general?.defaultTargetLang || 'zh';
+  const tone = currentTranslatePrefs.tone || 'standard';
+  const activePlugins = text ? getAllPlugins(config.general?.pluginOrder).filter((plugin) => {
+    const pCfg = config.plugins?.[plugin.id] || {};
+    if (!pCfg.enabled) return false;
+    if (typeof plugin.isApplicable === 'function' && !plugin.isApplicable(text)) return false;
+    return true;
+  }) : [];
+  const pluginsMeta = activePlugins.map((p) => ({
+    id: p.id, name: p.name, badge: p.badge, iconText: p.iconText, iconClass: p.iconClass
+  }));
+  return {
+    reqId,
+    text,
+    from,
+    to,
+    tone,
+    pluginsMeta,
+    startNow() {
+      if (!mainWindow || mainWindow.isDestroyed() || !text) return;
+      executeTranslation({
+        reqId,
+        text,
+        from,
+        to,
+        tone,
+        sender: mainWindow.webContents,
+        emitStart: false,
+        precomputedConfig: config,
+        precomputedPlugins: activePlugins
+      });
+    }
+  };
+}
+
+// True Zero-Flicker Atomic Paint-Gated Reveal:
+// Renderer paints the FINAL DOM (source text + auto-grown height + skeleton cards) at opacity 0 first,
+// commits 2 rAF frames to GPU, and ONLY THEN reveals the window in ONE clean atomic frame!
+function showMainWindow({ nearCursor = true, focusInput = false, clearFirst = false, translateText = null, ocrLoading = false } = {}) {
   if (!mainWindow || mainWindow.isDestroyed()) return;
 
-  clearTimeout(revealTimer);
-  lastShownAt = Date.now();
-  const alreadyVisible = mainWindow.isVisible();
+  clearTimeout(revealFallbackTimer);
+  revealFallbackTimer = null;
+  stopOutsidePoller();
+  const token = ++revealSeq;
+  const alreadyVisible = mainWindow.isVisible() && mainWindow.getOpacity() > 0.5;
+  pendingFocusInput = Boolean(focusInput);
 
+  let targetBounds = null;
   if (nearCursor) {
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
@@ -254,55 +390,76 @@ function showMainWindow({ nearCursor = true, focusInput = false, clearFirst = fa
     let y = cursor.y + 18;
     if (x + w > wa.x + wa.width) x = Math.max(wa.x + 8, cursor.x - w - 14);
     if (y + h > wa.y + wa.height) y = Math.max(wa.y + 8, wa.y + wa.height - h - 10);
-    mainWindow.setPosition(Math.round(x), Math.round(y), false);
+    targetBounds = { x: Math.round(x), y: Math.round(y), width: w, height: h };
+  }
+
+  let directJob = null;
+  let actionPayload = null;
+  if (translateText !== null) {
+    directJob = prepareDirectTranslation(translateText);
+    actionPayload = {
+      type: 'translate-direct',
+      text: directJob.text,
+      reqId: directJob.reqId,
+      plugins: directJob.pluginsMeta,
+      from: directJob.from,
+      to: directJob.to,
+      tone: directJob.tone,
+      revealToken: alreadyVisible ? 0 : token
+    };
+  } else if (ocrLoading) {
+    actionPayload = { type: 'ocr-loading', revealToken: alreadyVisible ? 0 : token };
+  } else if (clearFirst) {
+    actionPayload = { type: 'clear-reset', revealToken: alreadyVisible ? 0 : token };
+  } else {
+    actionPayload = { type: 'sync-frame', revealToken: alreadyVisible ? 0 : token };
   }
 
   if (!alreadyVisible) {
+    isRevealing = true;
     mainWindow.setOpacity(0);
     if (mainWindow.isMinimized()) mainWindow.restore();
-    mainWindow.show();
-  }
-
-  if (translateText !== null) {
-    mainWindow.webContents.send('app:quick-action', { type: 'translate-text', text: translateText });
-  } else if (clearFirst) {
-    mainWindow.webContents.send('app:quick-action', { type: 'clear-reset' });
-  }
-
-  if (focusInput) {
-    mainWindow.webContents.send('app:quick-action', { type: 'focus-input' });
-  }
-
-  mainWindow.focus();
-
-  if (!alreadyVisible) {
-    // Wait 1 paint frame (~24ms) so Chromium swaps the fresh DOM frame before revealing once!
-    revealTimer = setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
-        mainWindow.setOpacity(1);
-      }
-    }, 24);
+    if (targetBounds) mainWindow.setBounds(targetBounds, false);
+    // showInactive() wakes Chromium's swap chain cleanly at opacity 0 without premature focus/DWM flash
+    mainWindow.showInactive();
+    mainWindow.webContents.send('app:quick-action', actionPayload);
+    if (directJob) directJob.startNow();
+    revealFallbackTimer = setTimeout(() => finishReveal(token), 140);
   } else {
+    isRevealing = false;
+    if (targetBounds) mainWindow.setBounds(targetBounds, false);
+    mainWindow.webContents.send('app:quick-action', actionPayload);
+    if (directJob) directJob.startNow();
     mainWindow.setOpacity(1);
-  }
-
-  if (!isPinned) {
-    setTimeout(() => {
-      if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !isPinned) {
-        startOutsidePoller();
-      }
-    }, 100);
+    mainWindow.focus();
+    lastShownAt = Date.now();
+    if (focusInput) {
+      pendingFocusInput = false;
+      mainWindow.webContents.send('app:quick-action', { type: 'focus-input' });
+    }
+    if (!isPinned) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible() && !isPinned) {
+          startOutsidePoller();
+        }
+      }, 120);
+    }
   }
 }
 
 function hideMainWindow() {
-  clearTimeout(revealTimer);
+  clearTimeout(revealFallbackTimer);
+  revealFallbackTimer = null;
+  revealSeq++;
+  isRevealing = false;
+  pendingFocusInput = false;
+  activeOcrSeq++;
   stopOutsidePoller();
   if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
     mainWindow.setOpacity(0);
     mainWindow.hide();
-    // Clear stale DOM while hidden so old content can NEVER flash on next open
-    mainWindow.webContents.send('app:quick-action', { type: 'clear-reset' });
+    // With backgroundThrottling: false, renderer clears DOM immediately while hidden so stale text never flashes
+    mainWindow.webContents.send('app:quick-action', { type: 'clear-reset', revealToken: 0 });
   }
 }
 
@@ -329,7 +486,8 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      spellcheck: false
+      spellcheck: false,
+      backgroundThrottling: false
     }
   });
   mainWindow.setAlwaysOnTop(true, 'pop-up-menu');
@@ -338,11 +496,13 @@ function createMainWindow() {
 
   mainWindow.once('ready-to-show', () => {
     mainWindow.center();
-    showMainWindow({ nearCursor: false, focusInput: true, clearFirst: true });
+    if (!IS_AUTOSTART) {
+      showMainWindow({ nearCursor: false, focusInput: true, clearFirst: true });
+    }
   });
 
   mainWindow.on('blur', () => {
-    if (Date.now() - lastShownAt < 160) return;
+    if (isRevealing || Date.now() - lastShownAt < 320) return;
     if (!isPinned && !isQuitting && (!snipWindow || !snipWindow.isVisible())) {
       hideMainWindow();
     }
@@ -356,7 +516,18 @@ function createMainWindow() {
   });
 }
 
+function hideSnipWindow() {
+  snipSeq++;
+  if (snipWindow && !snipWindow.isDestroyed()) {
+    snipWindow.setOpacity(0);
+    snipWindow.hide();
+    try { snipWindow.webContents.send('snip:reset'); } catch {}
+  }
+}
+
 function destroySnipWindow() {
+  snipSeq++;
+  snipWindowLoaded = false;
   if (snipWindow && !snipWindow.isDestroyed()) {
     snipWindow.destroy();
   }
@@ -364,8 +535,11 @@ function destroySnipWindow() {
 }
 
 function createSnipWindow() {
-  destroySnipWindow();
+  if (snipWindow && !snipWindow.isDestroyed()) return snipWindow;
+  snipWindowLoaded = false;
   snipWindow = new BrowserWindow({
+    width: 320,
+    height: 200,
     frame: false,
     transparent: false,
     fullscreen: false,
@@ -374,23 +548,50 @@ function createSnipWindow() {
     resizable: false,
     movable: false,
     show: false,
+    backgroundColor: '#000000',
     enableLargerThanScreen: true,
     webPreferences: {
       nodeIntegration: true,
-      contextIsolation: false
+      contextIsolation: false,
+      backgroundThrottling: false
     }
   });
   snipWindow.setAlwaysOnTop(true, 'screen-saver');
+  snipWindow.webContents.once('did-finish-load', () => {
+    snipWindowLoaded = true;
+  });
   snipWindow.loadFile(path.join(__dirname, 'snip.html'));
-  snipWindow.on('closed', () => { snipWindow = null; });
+  snipWindow.on('closed', () => {
+    snipWindow = null;
+    snipWindowLoaded = false;
+  });
+  return snipWindow;
+}
+
+async function ensureSnipWindowReady() {
+  if (!snipWindow || snipWindow.isDestroyed()) {
+    createSnipWindow();
+  }
+  if (!snipWindowLoaded && snipWindow && !snipWindow.isDestroyed()) {
+    await new Promise((resolve) => {
+      if (snipWindowLoaded) return resolve();
+      const t = setTimeout(resolve, 1500);
+      snipWindow.webContents.once('did-finish-load', () => {
+        clearTimeout(t);
+        snipWindowLoaded = true;
+        resolve();
+      });
+    });
+  }
 }
 
 async function triggerSelectionTranslate() {
   const now = Date.now();
-  // Strict re-entrancy lock + 450ms cooldown prevents key auto-repeat flood!
-  if (isHotkeyBusy || now - lastHotkeyAt < 450) return;
+  // Strict re-entrancy lock + 360ms cooldown prevents key auto-repeat flood!
+  if (isHotkeyBusy || now - lastHotkeyAt < 360) return;
   isHotkeyBusy = true;
   lastHotkeyAt = now;
+  activeOcrSeq++;
 
   try {
     const res = await callHelperDaemon('grab-selection', 2400);
@@ -432,7 +633,7 @@ async function triggerSnipOcr() {
       stopOutsidePoller();
       mainWindow.setOpacity(0);
       mainWindow.hide();
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 16));
     }
 
     const displays = screen.getAllDisplays();
@@ -444,39 +645,44 @@ async function triggerSnipOcr() {
       maxY = Math.max(maxY, d.bounds.y + d.bounds.height);
     }
 
-    // Use lossless .bmp (~12ms vs ~250ms PNG!) and initialize snipWindow in parallel!
-    const snapFile = path.join(TEMP_DIR, `snap_${Date.now()}.bmp`);
-    const ensureSnipWin = async () => {
-      if (!snipWindow || snipWindow.isDestroyed()) {
-        createSnipWindow();
-        await new Promise((resolve) => snipWindow.webContents.once('did-finish-load', resolve));
-      }
-    };
-
+    // Fast JPEG (~17ms & ~150KB vs 19.5MB BMP!) for instant preview while keeping 100% lossless Bitmap in memory for OCR!
+    const snapFile = path.join(TEMP_DIR, `snap_${Date.now()}.jpg`);
     const [info] = await Promise.all([
       callHelperDaemon(`capture-screen ${snapFile}`, 4000),
-      ensureSnipWin()
+      ensureSnipWindowReady()
     ]);
 
-    if (!info || !info.ok || !fs.existsSync(snapFile)) {
-      destroySnipWindow();
+    if (!info || !info.ok || !fs.existsSync(snapFile) || !snipWindow || snipWindow.isDestroyed()) {
+      hideSnipWindow();
       if (wasVisible) showMainWindow({ nearCursor: false });
       return;
     }
 
+    const seq = ++snipSeq;
     const imgUrl = `file:///${snapFile.replace(/\\/g, '/')}?t=${Date.now()}`;
-    snipWindow.setBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY });
+    snipWindow.setOpacity(0);
+    snipWindow.setBounds({ x: minX, y: minY, width: maxX - minX, height: maxY - minY }, false);
+    snipWindow.showInactive();
+
     await new Promise((resolve) => {
-      const t = setTimeout(resolve, 120);
-      ipcMain.once('snip:ready', () => { clearTimeout(t); resolve(); });
-      snipWindow.webContents.send('snip:init', { imageUrl: imgUrl });
+      const t = setTimeout(resolve, 180);
+      const onReady = (_, readySeq) => {
+        if (readySeq !== seq) return;
+        ipcMain.removeListener('snip:ready', onReady);
+        clearTimeout(t);
+        resolve();
+      };
+      ipcMain.on('snip:ready', onReady);
+      snipWindow.webContents.send('snip:init', { imageUrl: imgUrl, seq });
     });
-    if (snipWindow && !snipWindow.isDestroyed()) {
-      snipWindow.show();
+
+    if (snipWindow && !snipWindow.isDestroyed() && seq === snipSeq) {
+      snipWindow.setAlwaysOnTop(true, 'screen-saver');
+      snipWindow.setOpacity(1);
       snipWindow.focus();
     }
   } catch (err) {
-    destroySnipWindow();
+    hideSnipWindow();
     showMainWindow({ nearCursor: false });
     mainWindow.webContents.send('app:quick-action', { type: 'toast', message: `截图启动失败: ${err.message}` });
   } finally {
@@ -528,6 +734,27 @@ function registerGlobalShortcuts() {
   return status;
 }
 
+async function applyAutoStart(enable) {
+  const res = await autoStartManager.setEnabled(Boolean(enable));
+  if (res && res.ok) {
+    autoStartState = {
+      enabled: Boolean(res.enabled),
+      disabledBySystem: Boolean(res.disabledBySystem),
+      command: res.command || ''
+    };
+    saveConfig({ general: { autoStart: autoStartState.enabled } });
+  }
+  if (rebuildTrayMenu) rebuildTrayMenu();
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:quick-action', {
+      type: 'autoStart-sync',
+      enabled: autoStartState.enabled,
+      disabledBySystem: autoStartState.disabledBySystem
+    });
+  }
+  return res;
+}
+
 function createTray() {
   const iconImg = fs.existsSync(TRAY_ICON_PATH)
     ? nativeImage.createFromPath(TRAY_ICON_PATH)
@@ -537,7 +764,6 @@ function createTray() {
   tray.setToolTip(`WinBob v${APP_VERSION} — 极速液态玻璃翻译器`);
 
   const buildMenu = () => {
-    const login = app.getLoginItemSettings();
     const cfg = loadConfig();
     const sc = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
     return Menu.buildFromTemplate([
@@ -556,12 +782,20 @@ function createTray() {
         }
       },
       {
-        label: '开机自动启动',
+        label: '开机自动启动（静默驻留托盘）',
         type: 'checkbox',
-        checked: Boolean(login.openAtLogin),
+        checked: Boolean(autoStartState.enabled),
         click: (item) => {
-          app.setLoginItemSettings({ openAtLogin: item.checked });
-          rebuildTrayMenu();
+          applyAutoStart(item.checked).then((res) => {
+            if (!res || !res.ok) {
+              if (mainWindow && !mainWindow.isDestroyed()) {
+                mainWindow.webContents.send('app:quick-action', {
+                  type: 'toast',
+                  message: `设置开机自启失败：${res?.error || '未知错误'}`
+                });
+              }
+            }
+          }).catch(() => {});
         }
       },
       { type: 'separator' },
@@ -581,7 +815,8 @@ function createTray() {
 // =========================================================
 // IPC Handlers
 // =========================================================
-ipcMain.handle('app:bootstrap', () => {
+ipcMain.handle('app:bootstrap', async () => {
+  try { await autoStartReadyPromise; } catch {}
   const cfg = loadConfig();
   return {
     isDesktop: true,
@@ -594,9 +829,13 @@ ipcMain.handle('app:bootstrap', () => {
     defaultShortcuts: { ...DEFAULT_SHORTCUTS },
     customPluginDir: CUSTOM_DIR,
     pinned: isPinned,
+    autoStart: autoStartState.enabled,
+    autoStartBlocked: autoStartState.disabledBySystem,
     hotkeyStatus: lastRegisteredStatus
   };
 });
+
+ipcMain.handle('app:set-autostart', async (_, enabled) => applyAutoStart(Boolean(enabled)));
 
 ipcMain.handle('app:open-external', (_, url) => {
   if (/^https?:\/\//i.test(String(url || ''))) {
@@ -644,6 +883,42 @@ ipcMain.handle('ocr:snip-start', () => { triggerSnipOcr(); return { ok: true }; 
 
 async function runFastLocalOcrViaDaemon({ imageBase64 = '', fromClipboard = false }) {
   const t0 = Date.now();
+  ensureDir(TEMP_DIR);
+
+  // 1) Prefer high-accuracy offline PP-OCRv4 (RapidOCR) when available!
+  if (rapidOcr.isAvailable()) {
+    const tmpFile = path.join(TEMP_DIR, `ocr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}.png`);
+    try {
+      if (fromClipboard) {
+        if (!helperDaemon || !helperDaemonReady) {
+          throw new Error('helper not ready');
+        }
+        const saved = await callHelperDaemon(`save-clipboard-image ${tmpFile}`, 6000);
+        if (!saved || !saved.ok) {
+          throw new Error(saved?.error || '剪贴板里当前没有图片，请先截图（Win+Shift+S）或复制一张图片后再试。');
+        }
+      } else {
+        if (!imageBase64) throw new Error('请提供截图图片或先截屏后再读取剪贴板');
+        const m = String(imageBase64).match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+        const buf = Buffer.from(m ? m[2] : String(imageBase64), 'base64');
+        fs.writeFileSync(tmpFile, buf);
+      }
+      const res = await rapidOcr.recognizeFile(tmpFile, 12000);
+      return {
+        mode: 'local',
+        engine: res.engine || 'PP-OCRv4 高精度离线 OCR',
+        text: res.text || '',
+        latencyMs: Date.now() - t0
+      };
+    } catch (err) {
+      if (fromClipboard && /剪贴板里/.test(err.message || '')) throw err;
+      // Otherwise fall through gracefully to WinRT OCR
+    } finally {
+      try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
+    }
+  }
+
+  // 2) Fallback: Windows native WinRT OCR via WinBobHelper daemon
   if (!helperDaemon || !helperDaemonReady) {
     return runWindowsLocalOcr({ imageBase64, fromClipboard });
   }
@@ -662,7 +937,6 @@ async function runFastLocalOcrViaDaemon({ imageBase64 = '', fromClipboard = fals
   const mime = m ? m[1] : 'image/png';
   const buf = Buffer.from(m ? m[2] : String(imageBase64), 'base64');
   const ext = mime.includes('jpeg') || mime.includes('jpg') ? '.jpg' : '.png';
-  ensureDir(TEMP_DIR);
   const tmpFile = path.join(TEMP_DIR, `ocr_${Date.now()}_${Math.random().toString(36).slice(2, 7)}${ext}`);
   try {
     fs.writeFileSync(tmpFile, buf);
@@ -723,38 +997,34 @@ ipcMain.on('translate:cancel', (_, reqId) => {
   if (reqId === activeTranslateReqId) activeTranslateReqId++;
 });
 
-ipcMain.handle('translate:start', async (event, body) => {
-  const reqId = Number(body.reqId) || (++activeTranslateReqId);
-  activeTranslateReqId = reqId;
-  const sender = event.sender;
+function executeTranslation({
+  reqId, text, from, to, tone, sender, emitStart = true, precomputedConfig = null, precomputedPlugins = null
+}) {
   const emit = (type, data) => {
-    if (reqId !== activeTranslateReqId || sender.isDestroyed()) return;
+    if (reqId !== activeTranslateReqId || !sender || sender.isDestroyed()) return;
     sender.send('translate:event', { reqId, type, data });
   };
 
-  const text = String(body.text || '').trim();
-  const from = body.from || 'auto';
-  const to = body.to || 'zh';
-  const tone = body.tone || 'standard';
+  if (!text) { emit('done', { count: 0 }); return; }
 
-  if (!text) { emit('done', { count: 0 }); return { reqId }; }
-
-  const config = loadConfig();
+  const config = precomputedConfig || loadConfig();
   const proxyUrl = config.general?.proxyUrl || '';
-  const activePlugins = getAllPlugins(config.general?.pluginOrder).filter((plugin) => {
+  const activePlugins = precomputedPlugins || getAllPlugins(config.general?.pluginOrder).filter((plugin) => {
     const pCfg = config.plugins?.[plugin.id] || {};
     if (!pCfg.enabled) return false;
     if (typeof plugin.isApplicable === 'function' && !plugin.isApplicable(text)) return false;
     return true;
   });
 
-  emit('start', {
-    plugins: activePlugins.map((p) => ({
-      id: p.id, name: p.name, badge: p.badge, iconText: p.iconText, iconClass: p.iconClass
-    }))
-  });
+  if (emitStart) {
+    emit('start', {
+      plugins: activePlugins.map((p) => ({
+        id: p.id, name: p.name, badge: p.badge, iconText: p.iconText, iconClass: p.iconClass
+      }))
+    });
+  }
 
-  if (activePlugins.length === 0) { emit('done', { count: 0 }); return { reqId }; }
+  if (activePlugins.length === 0) { emit('done', { count: 0 }); return; }
 
   const resultsById = new Map();
   let fastestGoodTranslation = '';
@@ -788,21 +1058,33 @@ ipcMain.handle('translate:start', async (event, body) => {
     const history = bestTranslation ? addHistory({ src: text, dst: bestTranslation, from, to }) : null;
     emit('done', { count: activePlugins.length, history });
   });
+}
 
+ipcMain.handle('translate:start', async (event, body) => {
+  const reqId = Number(body.reqId) || (++activeTranslateReqId);
+  activeTranslateReqId = reqId;
+  const text = String(body.text || '').trim();
+  const from = body.from || 'auto';
+  const to = body.to || 'zh';
+  const tone = body.tone || 'standard';
+  currentTranslatePrefs = { from, to, tone };
+
+  executeTranslation({ reqId, text, from, to, tone, sender: event.sender, emitStart: true });
   return { reqId };
 });
 
 ipcMain.on('snip:cancel', () => {
-  destroySnipWindow();
+  hideSnipWindow();
   callHelperDaemon('clear-screen', 1000).catch(() => {});
   cleanTempSnaps();
 });
 
 ipcMain.on('snip:complete', async (_, crop) => {
-  // Instantly close snip overlay so user screen unfreezes in 0ms
-  destroySnipWindow();
+  // 0ms: instantly hide reusable snip overlay (NO destroy!) so screen unfreezes immediately
+  hideSnipWindow();
   cleanTempSnaps();
 
+  const ocrSeq = ++activeOcrSeq;
   const config = loadConfig();
   const mode = config.general?.ocrMode || 'local';
   const x = Math.max(0, Math.round(Number(crop?.x) || 0));
@@ -811,36 +1093,72 @@ ipcMain.on('snip:complete', async (_, crop) => {
   const h = Math.max(1, Math.round(Number(crop?.h) || 1));
 
   if (mode === 'ai') {
+    showMainWindow({ nearCursor: true, focusInput: false, ocrLoading: true });
     try {
       const res = await callHelperDaemon(`crop-dataurl ${x} ${y} ${w} ${h}`, 5000);
+      if (ocrSeq !== activeOcrSeq || !mainWindow || mainWindow.isDestroyed()) return;
+      if (!mainWindow.isVisible() && !isRevealing) return;
       if (res && res.ok && res.dataUrl) {
-        showMainWindow({ nearCursor: true, focusInput: false, clearFirst: false });
         mainWindow.webContents.send('app:quick-action', { type: 'ocr-image', dataUrl: res.dataUrl });
         return;
       }
-      showMainWindow({ nearCursor: true, focusInput: true, clearFirst: true });
-      mainWindow.webContents.send('app:quick-action', { type: 'toast', message: res?.error || '截图裁剪失败' });
+      mainWindow.webContents.send('app:quick-action', { type: 'ocr-empty', message: res?.error || '截图裁剪失败' });
     } catch (err) {
-      showMainWindow({ nearCursor: true, focusInput: true, clearFirst: true });
-      mainWindow.webContents.send('app:quick-action', { type: 'toast', message: `截图失败: ${err.message}` });
+      if (ocrSeq !== activeOcrSeq || !mainWindow || mainWindow.isDestroyed()) return;
+      mainWindow.webContents.send('app:quick-action', { type: 'ocr-empty', message: `截图失败: ${err.message}` });
     }
     return;
   }
 
-  // Local OCR mode: crop in-memory Bitmap + pre-warmed WinRT OcrEngine (~10-40ms!),
-  // then reveal WinBob ALREADY filled with the recognized text and ALREADY translating!
+  // Instant visual response: reveal WinBob immediately in "正在极速识字..." state while PP-OCRv4 runs in parallel!
+  showMainWindow({ nearCursor: true, focusInput: false, ocrLoading: true });
+
   try {
-    const res = await callHelperDaemon(`ocr-crop ${x} ${y} ${w} ${h}`, 10000);
-    const text = (res && res.ok && res.text ? res.text : '').trim();
-    if (text) {
-      showMainWindow({ nearCursor: true, focusInput: false, clearFirst: false, translateText: text });
+    let text = '';
+    let errMsg = '';
+    if (rapidOcr.isAvailable()) {
+      ensureDir(TEMP_DIR);
+      const cropFile = path.join(TEMP_DIR, `crop_${Date.now()}.bmp`);
+      try {
+        const cropped = await callHelperDaemon(`crop-for-ocr ${x} ${y} ${w} ${h} ${cropFile}`, 5000);
+        if (cropped && cropped.ok && fs.existsSync(cropFile)) {
+          const ocrRes = await rapidOcr.recognizeFile(cropFile, 12000);
+          text = (ocrRes && ocrRes.text ? ocrRes.text : '').trim();
+        } else {
+          errMsg = cropped?.error || '';
+        }
+      } finally {
+        try { if (fs.existsSync(cropFile)) fs.unlinkSync(cropFile); } catch {}
+      }
     } else {
-      showMainWindow({ nearCursor: true, focusInput: true, clearFirst: true });
-      mainWindow.webContents.send('app:quick-action', { type: 'toast', message: (res && !res.ok && res.error) ? res.error : '未检测到文字' });
+      const res = await callHelperDaemon(`ocr-crop ${x} ${y} ${w} ${h}`, 10000);
+      text = (res && res.ok && res.text ? res.text : '').trim();
+      if (res && !res.ok && res.error) errMsg = res.error;
+    }
+
+    if (ocrSeq !== activeOcrSeq || !mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow.isVisible() && !isRevealing) return;
+
+    if (text) {
+      // Zero-roundtrip instant fill & parallel translation start!
+      const job = prepareDirectTranslation(text);
+      mainWindow.webContents.send('app:quick-action', {
+        type: 'translate-direct',
+        text: job.text,
+        reqId: job.reqId,
+        plugins: job.pluginsMeta,
+        from: job.from,
+        to: job.to,
+        tone: job.tone,
+        revealToken: 0
+      });
+      job.startNow();
+    } else {
+      mainWindow.webContents.send('app:quick-action', { type: 'ocr-empty', message: errMsg || '未检测到文字' });
     }
   } catch (err) {
-    showMainWindow({ nearCursor: true, focusInput: true, clearFirst: true });
-    mainWindow.webContents.send('app:quick-action', { type: 'toast', message: `OCR 识别失败: ${err.message}` });
+    if (ocrSeq !== activeOcrSeq || !mainWindow || mainWindow.isDestroyed()) return;
+    mainWindow.webContents.send('app:quick-action', { type: 'ocr-empty', message: `OCR 识别失败: ${err.message}` });
   }
 });
 
@@ -848,7 +1166,7 @@ function cleanTempSnaps() {
   try {
     if (!fs.existsSync(TEMP_DIR)) return;
     for (const f of fs.readdirSync(TEMP_DIR)) {
-      if (f.startsWith('snap_')) { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch {} }
+      if (f.startsWith('snap_') || f.startsWith('crop_')) { try { fs.unlinkSync(path.join(TEMP_DIR, f)); } catch {} }
     }
   } catch {}
 }
@@ -856,15 +1174,54 @@ function cleanTempSnaps() {
 app.on('second-instance', () => showMainWindow({ nearCursor: false, focusInput: true, clearFirst: true }));
 
 app.whenReady().then(() => {
+  const cfg = loadConfig();
+  const configFlag = typeof cfg.general?.autoStart === 'boolean'
+    ? (cfg.general.autoStart ? 'true' : 'false')
+    : 'unset';
+  autoStartReadyPromise = autoStartManager.reconcile(configFlag).then((res) => {
+    if (res && res.ok) {
+      autoStartState = {
+        enabled: Boolean(res.enabled),
+        disabledBySystem: Boolean(res.disabledBySystem),
+        command: res.command || ''
+      };
+      if (res.migrated || res.repaired || (res.enabled && cfg.general?.autoStart !== true)) {
+        saveConfig({ general: { autoStart: res.enabled } });
+      }
+    }
+    if (rebuildTrayMenu) rebuildTrayMenu();
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:quick-action', {
+        type: 'autoStart-sync',
+        enabled: autoStartState.enabled,
+        disabledBySystem: autoStartState.disabledBySystem
+      });
+    }
+    return autoStartState;
+  }).catch(() => autoStartState);
+
   startHelperDaemon();
+  if (IS_AUTOSTART) {
+    setTimeout(() => {
+      if (!isQuitting) rapidOcr.start();
+    }, 2500);
+  } else {
+    rapidOcr.start();
+  }
   createMainWindow();
   createTray();
   registerGlobalShortcuts();
+  // Pre-warm reusable snipWindow after startup so Alt+2 opens in ~40ms instead of spawning a new renderer!
+  setTimeout(() => {
+    if (!isQuitting && !snipWindow) createSnipWindow();
+  }, IS_AUTOSTART ? 3000 : 900);
 });
 
 app.on('will-quit', () => {
   stopOutsidePoller();
   stopHelperDaemon();
+  rapidOcr.stop();
+  destroySnipWindow();
   globalShortcut.unregisterAll();
   cleanTempSnaps();
 });

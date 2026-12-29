@@ -6,7 +6,7 @@
   <title>WinBob — 极速液态水滴玻璃翻译器</title>
   <style>
     /* =========================================================
-       5 Built-in Liquid Droplet Glass Theme Presets (Zero-Lag GPU)
+       6 Built-in Liquid Droplet Glass Theme Presets (Zero-Lag GPU)
        ========================================================= */
     :root {
       --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei UI", sans-serif;
@@ -212,6 +212,149 @@
       --kbd-bg: rgba(255, 255, 255, 0.12);
       --kbd-border: rgba(255, 255, 255, 0.22);
       --sheen-top: rgba(255, 255, 255, 0.14);
+    }
+
+    /* Theme 6: liquid-glass (液态玻璃 · 无阴影真实玻璃折射边框 · 内区纯白不透) */
+    [data-theme-style="liquid-glass"] {
+      --shell-bg:
+        linear-gradient(155deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.14) 52%, rgba(255, 255, 255, 0.24) 100%);
+      --glass-drawer-bg: #fafbfc;
+      --glass-popover-bg: #ffffff;
+      --glass-card-bg: #ffffff;
+      --glass-card-hover: #ffffff;
+      --glass-strip-bg: rgba(255, 255, 255, 0.10);
+
+      /* Optical glass refraction bevel (NOT a solid white border!) */
+      --droplet-rim-grad: linear-gradient(
+        140deg,
+        rgba(255, 255, 255, 0.68) 0%,
+        rgba(15, 23, 42, 0.10) 28%,
+        rgba(255, 255, 255, 0.08) 52%,
+        rgba(15, 23, 42, 0.12) 78%,
+        rgba(255, 255, 255, 0.52) 100%
+      );
+      --droplet-inner-shadow:
+        inset 0 1px 1.5px rgba(255, 255, 255, 0.65),
+        inset 0 -1px 1.5px rgba(15, 23, 42, 0.08),
+        inset 1px 0 2px rgba(255, 255, 255, 0.36),
+        inset -1px 0 2px rgba(15, 23, 42, 0.06);
+      /* ZERO outer drop shadow so Electron window edges NEVER clip a grey rectangle! */
+      --glass-shadow:
+        0 0 0 1px rgba(15, 23, 42, 0.10),
+        var(--droplet-inner-shadow);
+      --popover-shadow:
+        0 12px 28px -8px rgba(0, 0, 0, 0.16),
+        0 0 0 1px rgba(0, 0, 0, 0.07);
+      --card-shadow:
+        0 2px 10px -3px rgba(0, 0, 0, 0.08),
+        0 0 0 1px rgba(15, 23, 42, 0.06);
+
+      --pill-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 255, 255, 0.82) 100%);
+      --pill-hover: #ffffff;
+      --pill-shadow:
+        0 1px 4px rgba(0, 0, 0, 0.07),
+        inset 0 1px 0 rgba(255, 255, 255, 0.95);
+
+      --glass-border-subtle: rgba(15, 23, 42, 0.10);
+      --surface-subtle: #f3f4f6;
+      --surface-hover: #e5e7eb;
+      --input-bg: #ffffff;
+
+      --text-primary: #111827;
+      --text-strong: #030712;
+      --text-secondary: #374151;
+      --text-muted: #6b7280;
+
+      --accent: #2563eb;
+      --accent-soft: rgba(37, 99, 235, 0.12);
+      --accent-text: #1d4ed8;
+      --accent-grad: linear-gradient(145deg, #3b82f6 0%, #6366f1 100%);
+      --ai-bg: #ffffff;
+      --ai-border: rgba(15, 23, 42, 0.09);
+      --divider: rgba(15, 23, 42, 0.07);
+      --sheen-top: rgba(255, 255, 255, 0.28);
+    }
+
+    /* Liquid Glass Outer Bezel (Zero Clipped Shadow + Crystal Glass Edge) + Solid Opaque Inner Text Cards */
+    [data-theme-style="liquid-glass"] .desktop-stage {
+      padding: 4px;
+    }
+    [data-theme-style="liquid-glass"] .translator-window {
+      border-radius: 20px;
+    }
+    [data-theme-style="liquid-glass"] .translator-window::before {
+      padding: 1px;
+    }
+    [data-theme-style="liquid-glass"] .translator-window::after {
+      background:
+        radial-gradient(200px circle at var(--glass-mx, 50%) var(--glass-my, 10%), rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0.04) 45%, transparent 72%),
+        linear-gradient(180deg, rgba(255, 255, 255, 0.26) 0%, transparent 18%);
+    }
+    [data-theme-style="liquid-glass"] .source-card,
+    [data-theme-style="liquid-glass"] .engine-card {
+      background: #ffffff;
+      border: 1px solid rgba(15, 23, 42, 0.07);
+      border-radius: 14px;
+      box-shadow: 0 2px 10px -3px rgba(0, 0, 0, 0.08);
+    }
+    [data-theme-style="liquid-glass"] .engine-card.ai-card {
+      background: var(--ai-bg);
+      border-color: var(--ai-border);
+    }
+    [data-theme-style="liquid-glass"] .source-card:hover,
+    [data-theme-style="liquid-glass"] .engine-card:hover {
+      background: #ffffff;
+    }
+    [data-theme-style="liquid-glass"] .engine-card.ai-card:hover {
+      background: var(--ai-bg);
+    }
+    [data-theme-style="liquid-glass"] .source-footer {
+      border-top-color: #e2e8f0;
+    }
+    [data-theme-style="liquid-glass"] .results-meta {
+      background: rgba(255, 255, 255, 0.88);
+      border: 1px solid rgba(255, 255, 255, 0.95);
+      border-radius: 10px;
+      padding: 4px 8px;
+      margin-top: 6px;
+      box-shadow: 0 2px 8px -3px rgba(15, 23, 42, 0.10);
+    }
+    [data-theme-style="liquid-glass"] .icon-btn {
+      background: rgba(255, 255, 255, 0.66);
+      border-color: rgba(255, 255, 255, 0.78);
+    }
+    [data-theme-style="liquid-glass"] .icon-btn:hover {
+      background: #ffffff;
+    }
+    [data-theme-style="liquid-glass"] .win-titlebar,
+    [data-theme-style="liquid-glass"] .win-footer {
+      text-shadow: 0 1px 8px rgba(255, 255, 255, 0.90);
+    }
+    [data-theme-style="liquid-glass"] .brand-title,
+    [data-theme-style="liquid-glass"] .win-footer {
+      color: #091224;
+    }
+    [data-theme-style="liquid-glass"] .drawer-panel {
+      background: var(--glass-drawer-bg);
+    }
+    [data-theme-style="liquid-glass"] .plugin-config-card,
+    [data-theme-style="liquid-glass"] .shortcut-card,
+    [data-theme-style="liquid-glass"] .guide-card,
+    [data-theme-style="liquid-glass"] .history-item {
+      background: #ffffff;
+      border-color: #e2e8f0;
+    }
+    [data-theme-style="liquid-glass"] .glass-select-menu {
+      background: #ffffff;
+      border-color: #e2e8f0;
+    }
+    body.is-web[data-web-liquid="1"] {
+      background:
+        radial-gradient(circle at 18% 22%, #93c5fd 0%, transparent 45%),
+        radial-gradient(circle at 82% 20%, #c4b5fd 0%, transparent 44%),
+        radial-gradient(circle at 72% 84%, #6ee7b7 0%, transparent 46%),
+        radial-gradient(circle at 24% 80%, #fda4af 0%, transparent 42%),
+        linear-gradient(135deg, #e0f2fe 0%, #ede9fe 50%, #dcfce7 100%);
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -694,7 +837,7 @@
           <button class="icon-btn" id="historyBtn" title="历史记录">
             <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           </button>
-          <button class="icon-btn" id="themeNavBtn" title="5 套主图背景与窗口尺寸">
+          <button class="icon-btn" id="themeNavBtn" title="6 套主图背景与窗口尺寸">
             <span>主题</span>
           </button>
           <button class="icon-btn" id="shortcutsNavBtn" title="全局快捷键设置">
@@ -823,7 +966,7 @@
 
         <div class="drawer-tabs">
           <button type="button" class="drawer-tab active" data-settings-tab="plugins">翻译插件</button>
-          <button type="button" class="drawer-tab" data-settings-tab="themes">5套主题背景</button>
+          <button type="button" class="drawer-tab" data-settings-tab="themes">主题与常规</button>
           <button type="button" class="drawer-tab" data-settings-tab="shortcuts">全局热键</button>
           <button type="button" class="drawer-tab" data-settings-tab="custom">扩展 / 版本</button>
         </div>
@@ -863,7 +1006,7 @@
       </div>
 
       <div class="ocr-mode-tabs">
-        <button class="ocr-mode-tab active" data-ocr-mode="local">Windows 本地离线 OCR</button>
+        <button class="ocr-mode-tab active" data-ocr-mode="local">高精度本地离线 OCR</button>
         <button class="ocr-mode-tab" data-ocr-mode="ai">AI 视觉大模型 OCR</button>
       </div>
 
@@ -876,7 +1019,7 @@
         <input type="file" id="ocrFileInput" accept="image/*" style="display:none;" />
         <img id="ocrPreviewImg" class="ocr-preview-img" alt="OCR 预览" />
         <div style="font-size:11.5px; font-weight:600;">拖入图片、点击选择，或直接 <kbd>Ctrl</kbd>+<kbd>V</kbd> 粘贴</div>
-        <div id="ocrModeHint" style="font-size:10.5px; color:var(--text-secondary);">Windows 原生离线识别，免 Key、秒出结果</div>
+        <div id="ocrModeHint" style="font-size:10.5px; color:var(--text-secondary);">内置 PP-OCRv4 中英高精度离线识别，免 Key、不乱码</div>
       </div>
 
       <div id="ocrStatusBar" style="font-size:11px; color:var(--text-secondary); text-align:center; min-height:15px;"></div>
@@ -924,6 +1067,7 @@
     // Static Metadata & State
     // =========================================================
     const THEME_STYLES = [
+      { id: 'liquid-glass', name: '液态玻璃', sub: '纯净无色水滴外框 · 内区纯白', swatchBg: 'linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 50%, #f9fafb 100%)', darkMini: false, liquidMini: true },
       { id: 'aurora', name: '液态极光', sub: '高透水晶 · 蓝紫流彩', swatchBg: 'linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #2dd4bf 100%)', darkMini: false },
       { id: 'sakura', name: '落日樱霞', sub: '暖粉水滴 · 晚霞琉璃', swatchBg: 'linear-gradient(135deg, #fb7185 0%, #f472b6 50%, #fbbf24 100%)', darkMini: false },
       { id: 'glacier', name: '翡翠冰川', sub: '青绿通透 · 碧波微光', swatchBg: 'linear-gradient(135deg, #10b981 0%, #22d3ee 50%, #60a5fa 100%)', darkMini: false },
@@ -976,6 +1120,8 @@
     let activeWebAbort = null;
     let activeIpcReqId = 0;
     let activeIpcCtx = null;
+    let autoStartEnabled = false;
+    let autoStartBlocked = false;
 
     // Tab cache flags (build DOM ONCE for < 0.5ms instant tab switches!)
     const tabBuilt = { plugins: false, themes: false, shortcuts: false, custom: false };
@@ -1035,8 +1181,9 @@
     }
 
     function applyAppearance() {
-      const styleId = appConfig?.general?.themeStyle || 'aurora';
+      const styleId = appConfig?.general?.themeStyle || 'liquid-glass';
       document.documentElement.setAttribute('data-theme-style', styleId);
+      document.body.dataset.webLiquid = styleId === 'liquid-glass' ? '1' : '0';
 
       const sz = appConfig?.general?.windowSize || 'compact';
       translatorWindow.classList.remove('size-standard', 'size-wide');
@@ -1286,10 +1433,24 @@
     function closeAllSelects() { document.querySelectorAll('.glass-select.open').forEach(s => s.classList.remove('open')); }
     document.addEventListener('click', closeAllSelects);
 
+    const DEFAULT_SOURCE_PLACEHOLDER = '输入或粘贴自动实时翻译；任意软件按 Alt+1 划词、Alt+2 框选截图...';
+
+    function syncTranslatePrefsToMain() {
+      if (IS_DESKTOP && window.winbob.syncTranslatePrefs) {
+        window.winbob.syncTranslatePrefs({
+          from: srcSelect.getValue(),
+          to: dstSelect.getValue(),
+          tone: currentTone
+        });
+      }
+    }
+
     const srcSelect = initGlassSelect(document.getElementById('srcLangSelect'), true, () => {
+      syncTranslatePrefsToMain();
       if (sourceInput.value.trim()) runTranslation(false);
     });
     const dstSelect = initGlassSelect(document.getElementById('dstLangSelect'), false, (opt) => {
+      syncTranslatePrefsToMain();
       saveConfigPatch({ general: { defaultTargetLang: opt.value } });
       if (sourceInput.value.trim()) runTranslation(false);
     });
@@ -1568,16 +1729,28 @@
     }
 
     if (IS_DESKTOP) {
+      const notifyRevealFrame = (revealToken) => {
+        if (!revealToken || !window.winbob.notifyFrameReady) return;
+        // Double rAF guarantees Chromium has painted and committed the fresh DOM frame to the GPU compositor!
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            window.winbob.notifyFrameReady(revealToken);
+          });
+        });
+      };
+
       window.winbob.onTranslateEvent(({ reqId, type, data }) => {
         if (!activeIpcCtx || reqId !== activeIpcReqId) return;
         handleStreamEvent(type, data, activeIpcCtx);
       });
 
       window.winbob.onQuickAction((action) => {
+        const token = Number(action.revealToken) || 0;
         if (action.type === 'clear-reset') {
           clearTimeout(autoDebounceTimer);
           if (IS_DESKTOP && activeIpcReqId) window.winbob.cancelTranslate(activeIpcReqId);
           closeAllDrawers();
+          sourceInput.placeholder = DEFAULT_SOURCE_PLACEHOLDER;
           sourceInput.value = '';
           autoGrowTextarea();
           lastFirstResultText = '';
@@ -1585,21 +1758,122 @@
           detectedLangTag.textContent = '就绪';
           activeEngineCount.textContent = '输入即自动翻译';
           resultsContainer.innerHTML = '';
+          notifyRevealFrame(token);
+        } else if (action.type === 'sync-frame') {
+          notifyRevealFrame(token);
+        } else if (action.type === 'ocr-loading') {
+          clearTimeout(autoDebounceTimer);
+          if (IS_DESKTOP && activeIpcReqId) window.winbob.cancelTranslate(activeIpcReqId);
+          closeAllDrawers();
+          sourceInput.value = '';
+          sourceInput.placeholder = '正在极速识别截图文字，请稍候...';
+          autoGrowTextarea();
+          lastFirstResultText = '';
+          setBusyState(true);
+          detectedLangTag.textContent = '极速识字中...';
+          activeEngineCount.textContent = 'PP-OCRv4 本地离线识别中...';
+          resultsContainer.innerHTML = `
+            <article class="engine-card" style="padding:11px 12px;">
+              <div style="display:flex; align-items:center; gap:7px; margin-bottom:8px; font-size:12px; font-weight:650; color:var(--accent-text);">
+                <span class="spin-ring" style="display:inline-block;"></span>
+                <span>正在极速识别截图文字并准备翻译...</span>
+              </div>
+              <div class="shimmer-line" style="width:86%;"></div>
+              <div class="shimmer-line" style="width:58%; margin-bottom:0;"></div>
+            </article>
+          `;
+          notifyRevealFrame(token);
+        } else if (action.type === 'ocr-empty') {
+          sourceInput.placeholder = DEFAULT_SOURCE_PLACEHOLDER;
+          setBusyState(false);
+          detectedLangTag.textContent = '就绪';
+          activeEngineCount.textContent = '输入即自动翻译';
+          resultsContainer.innerHTML = '';
+          sourceInput.focus();
+          if (action.message) showToast(action.message);
+          notifyRevealFrame(token);
+        } else if (action.type === 'translate-direct') {
+          clearTimeout(autoDebounceTimer);
+          closeAllDrawers();
+          sourceInput.placeholder = DEFAULT_SOURCE_PLACEHOLDER;
+          const text = String(action.text || '').trim();
+          sourceInput.value = text;
+          autoGrowTextarea();
+          lastFirstResultText = '';
+
+          if (!text) {
+            setBusyState(false);
+            detectedLangTag.textContent = '就绪';
+            activeEngineCount.textContent = '输入即自动翻译';
+            resultsContainer.innerHTML = '';
+            notifyRevealFrame(token);
+            return;
+          }
+
+          const localLang = detectLocalLanguage(text);
+          detectedLangTag.textContent = `识别：${localLang}`;
+
+          const cacheKey = getCacheKey(text);
+          if (transCache.has(cacheKey)) {
+            if (action.reqId) window.winbob.cancelTranslate(action.reqId);
+            const cached = transCache.get(cacheKey);
+            resultsContainer.innerHTML = '';
+            for (const item of cached.items) {
+              const card = buildSkeletonCard(item.plugin);
+              resultsContainer.appendChild(card);
+              applyResultToCard(card, { ...item.result, cached: true });
+            }
+            sortResultCardsDom();
+            activeEngineCount.textContent = `已完成 ${cached.items.length} 个引擎对照 · 缓存秒出`;
+            setBusyState(false);
+            notifyRevealFrame(token);
+            return;
+          }
+
+          // Zero-roundtrip: main process has ALREADY dispatched HTTP translation under action.reqId!
+          const plugins = Array.isArray(action.plugins) ? action.plugins : [];
+          activeIpcReqId = Number(action.reqId) || (++activeIpcReqId);
+          const ctx = { cacheKey, pluginMetaMap: new Map(), cacheCollector: [] };
+          activeIpcCtx = ctx;
+          resultsContainer.innerHTML = '';
+
+          if (!plugins.length) {
+            setBusyState(false);
+            activeEngineCount.textContent = '未开启翻译插件';
+            resultsContainer.innerHTML = `<div style="text-align:center; padding: 24px 12px; color: var(--text-secondary); font-size: 12px;">请点右上角「插件」开启至少一个翻译引擎</div>`;
+          } else {
+            setBusyState(true);
+            activeEngineCount.textContent = `并行翻译中 (${plugins.length} 引擎)...`;
+            for (const p of plugins) {
+              ctx.pluginMetaMap.set(p.id, p);
+              resultsContainer.appendChild(buildSkeletonCard(p));
+            }
+            sortResultCardsDom();
+          }
+          notifyRevealFrame(token);
         } else if (action.type === 'focus-input') {
           closeAllDrawers();
           sourceInput.focus();
           sourceInput.select();
+          notifyRevealFrame(token);
         } else if (action.type === 'translate-text') {
           closeAllDrawers();
+          sourceInput.placeholder = DEFAULT_SOURCE_PLACEHOLDER;
           sourceInput.value = action.text || '';
           autoGrowTextarea();
           clearTimeout(autoDebounceTimer);
           runTranslation(false);
+          notifyRevealFrame(token);
         } else if (action.type === 'ocr-image') {
           closeAllDrawers();
           executeOcr({ imageBase64: action.dataUrl });
+          notifyRevealFrame(token);
         } else if (action.type === 'pin-sync') {
           pinBtn.classList.toggle('active', Boolean(action.pinned));
+        } else if (action.type === 'autoStart-sync') {
+          autoStartEnabled = Boolean(action.enabled);
+          autoStartBlocked = Boolean(action.disabledBySystem);
+          syncAutoStartUI();
         } else if (action.type === 'toast') {
           showToast(action.message);
         }
@@ -1714,6 +1988,17 @@
       }
     }
 
+    function syncAutoStartUI() {
+      const toggle = document.getElementById('autoStartToggle');
+      const desc = document.getElementById('autoStartDesc');
+      if (toggle) toggle.checked = Boolean(autoStartEnabled);
+      if (desc) {
+        desc.textContent = autoStartBlocked
+          ? '已被 Windows 任务管理器禁用，重新开启可恢复'
+          : '随 Windows 登录静默启动到系统托盘，不弹窗打扰';
+      }
+    }
+
     function buildThemesPane() {
       const container = document.getElementById('pane-themes');
       const curStyle = appConfig?.general?.themeStyle || 'aurora';
@@ -1724,7 +2009,7 @@
       const themeCards = THEME_STYLES.map(t => `
         <div class="theme-preview-card ${curStyle === t.id ? 'active' : ''}" data-pick-theme="${t.id}">
           <div class="theme-swatch" style="background:${t.swatchBg};">
-            <div class="swatch-glass-mini ${t.darkMini ? 'dark-mini' : ''}"></div>
+            <div class="swatch-glass-mini ${t.darkMini ? 'dark-mini' : ''}" style="${t.liquidMini ? 'background:linear-gradient(145deg,rgba(255,255,255,0.72),rgba(255,255,255,0.22)); border:1.5px solid rgba(255,255,255,0.96); box-shadow:0 4px 12px rgba(0,0,0,0.12), inset 0 1.5px 2px rgba(255,255,255,0.98);' : ''}"></div>
           </div>
           <div class="theme-meta">
             <div><div>${escapeHtml(t.name)}</div><div class="theme-sub">${escapeHtml(t.sub)}</div></div>
@@ -1735,8 +2020,8 @@
 
       container.innerHTML = `
         <div class="guide-card" style="padding:8px 10px;">
-          <h4>5 套主图背景效果（零动画、零耗能）</h4>
-          <p style="font-size:10.5px; color:var(--text-secondary);">点击卡片毫秒级切换主图背景与水滴玻璃配色，自动记住。</p>
+          <h4>6 套主图背景效果（含液态水滴玻璃）</h4>
+          <p style="font-size:10.5px; color:var(--text-secondary);">点击卡片毫秒级切换主图背景与液态玻璃折射配色，自动记住。</p>
         </div>
         <div class="theme-grid">${themeCards}</div>
         <div class="shortcut-card">
@@ -1759,6 +2044,11 @@
             <button class="cfg-toggle-btn ${delay === 500 ? 'active' : ''}" data-auto-delay="500">500ms</button>
           </div>
         </div>
+        ${IS_DESKTOP ? `
+        <div class="shortcut-card">
+          <div class="shortcut-info"><h4>开机自动启动</h4><p id="autoStartDesc">${autoStartBlocked ? '已被 Windows 任务管理器禁用，重新开启可恢复' : '随 Windows 登录静默启动到系统托盘，不弹窗打扰'}</p></div>
+          <label class="switch"><input type="checkbox" id="autoStartToggle" ${autoStartEnabled ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>` : ''}
       `;
 
       container.querySelectorAll('[data-pick-theme]').forEach(card => {
@@ -1770,6 +2060,7 @@
             c.querySelector('.theme-check').textContent = on ? '✓' : '';
           });
           document.documentElement.setAttribute('data-theme-style', id);
+          document.body.dataset.webLiquid = id === 'liquid-glass' ? '1' : '0';
           saveConfigPatch({ general: { themeStyle: id } });
         });
       });
@@ -1793,6 +2084,31 @@
           saveConfigPatch({ general: { autoTranslateDelay: d } });
         });
       });
+
+      const autoStartToggle = container.querySelector('#autoStartToggle');
+      if (autoStartToggle) {
+        autoStartToggle.addEventListener('change', async (e) => {
+          const nextVal = e.target.checked;
+          autoStartToggle.disabled = true;
+          try {
+            const res = await window.winbob.setAutoStart(nextVal);
+            if (res && res.ok) {
+              autoStartEnabled = Boolean(res.enabled);
+              autoStartBlocked = Boolean(res.disabledBySystem);
+              syncAutoStartUI();
+              showToast(autoStartEnabled ? '已开启开机自启（静默驻留托盘）' : '已关闭开机自启');
+            } else {
+              autoStartToggle.checked = !nextVal;
+              showToast(`设置开机自启失败：${(res && res.error) || '未知错误'}`);
+            }
+          } catch (err) {
+            autoStartToggle.checked = !nextVal;
+            showToast(`设置开机自启失败：${err.message || '未知错误'}`);
+          } finally {
+            autoStartToggle.disabled = false;
+          }
+        });
+      }
     }
 
     function buildPluginsPane() {
@@ -2233,7 +2549,7 @@
     function syncOcrModeUI() {
       const mode = appConfig?.general?.ocrMode || 'local';
       document.querySelectorAll('[data-ocr-mode]').forEach(t => t.classList.toggle('active', t.dataset.ocrMode === mode));
-      ocrModeHint.textContent = mode === 'ai' ? 'AI 视觉大模型识别（需填 AI Key，复杂排版/公式更准）' : 'Windows 原生离线识别，免 Key、零流量、秒出结果';
+      ocrModeHint.textContent = mode === 'ai' ? 'AI 视觉大模型识别（需填 AI Key，复杂排版/公式更准）' : '内置 PP-OCRv4 中英高精度离线识别，免 Key、不乱码';
     }
     function openOcrModal() { closeAllSelects(); syncOcrModeUI(); ocrStatusBar.textContent = ''; ocrModalBackdrop.classList.add('open'); }
 
@@ -2309,12 +2625,14 @@
         document.querySelectorAll('#toneSwitcher .style-chip').forEach(b => b.classList.remove('active'));
         btn.classList.add('active');
         currentTone = btn.dataset.tone;
+        syncTranslatePrefsToMain();
         if (sourceInput.value.trim()) runTranslation(false);
       });
     });
     document.getElementById('swapLangBtn').addEventListener('click', () => {
       const s = srcSelect.getValue(), d = dstSelect.getValue();
       if (s !== 'auto') { srcSelect.setValue(d); dstSelect.setValue(s); } else { dstSelect.setValue(d === 'zh' ? 'en' : 'zh'); }
+      syncTranslatePrefsToMain();
       if (sourceInput.value.trim()) runTranslation(false);
     });
     document.getElementById('speakSourceBtn').addEventListener('click', () => { if (sourceInput.value.trim()) speakText(sourceInput.value.trim()); });
@@ -2340,9 +2658,13 @@
         if (verEl) verEl.textContent = `v${appVersion}`;
         if (data.customPluginDir) customPluginDir = data.customPluginDir;
         if (typeof data.pinned === 'boolean') pinBtn.classList.toggle('active', data.pinned);
+        if (typeof data.autoStart === 'boolean') autoStartEnabled = data.autoStart;
+        autoStartBlocked = Boolean(data.autoStartBlocked);
+        syncAutoStartUI();
 
         applyAppearance();
         if (appConfig.general?.defaultTargetLang) dstSelect.setValue(appConfig.general.defaultTargetLang);
+        syncTranslatePrefsToMain();
         updateStatusBar();
         syncOcrModeUI();
         renderFooterShortcuts();
@@ -2358,6 +2680,20 @@
         showToast(e.message || '初始化失败');
       }
     }
+
+    // Subtle cursor-following caustic sheen ONLY for liquid-glass theme (0% CPU when idle)
+    let glassRaf = 0;
+    translatorWindow.addEventListener('mousemove', (e) => {
+      if (document.documentElement.getAttribute('data-theme-style') !== 'liquid-glass') return;
+      if (glassRaf) return;
+      const clientX = e.clientX, clientY = e.clientY;
+      glassRaf = requestAnimationFrame(() => {
+        glassRaf = 0;
+        const rect = translatorWindow.getBoundingClientRect();
+        translatorWindow.style.setProperty('--glass-mx', `${Math.round(clientX - rect.left)}px`);
+        translatorWindow.style.setProperty('--glass-my', `${Math.round(clientY - rect.top)}px`);
+      });
+    }, { passive: true });
 
     bootstrap(true);
   </script>

@@ -72,6 +72,10 @@ if (Test-Path $ExamplePlugin) {
 
 New-Item -ItemType Directory -Path (Join-Path $AppDir 'bin') -Force | Out-Null
 Copy-Item $HelperExe (Join-Path $AppDir 'bin\WinBobHelper.exe') -Force
+$RapidOcrDir = Join-Path $RootDir 'bin\rapidocr'
+if (Test-Path $RapidOcrDir) {
+  Copy-Item $RapidOcrDir (Join-Path $AppDir 'bin\rapidocr') -Recurse -Force
+}
 New-Item -ItemType Directory -Path (Join-Path $AppDir 'scripts') -Force | Out-Null
 Copy-Item (Join-Path $RootDir 'scripts\win-ocr.ps1') (Join-Path $AppDir 'scripts\win-ocr.ps1') -Force
 

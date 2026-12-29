@@ -20,6 +20,9 @@ contextBridge.exposeInMainWorld('winbob', {
     ipcRenderer.on('app:quick-action', handler);
     return () => ipcRenderer.removeListener('app:quick-action', handler);
   },
+  notifyFrameReady: (token) => ipcRenderer.send('app:frame-ready', token),
+  syncTranslatePrefs: (prefs) => ipcRenderer.send('translate:prefs', prefs),
   windowControl: (action, payload) => ipcRenderer.invoke('window:control', action, payload),
+  setAutoStart: (enabled) => ipcRenderer.invoke('app:set-autostart', enabled),
   openExternal: (url) => ipcRenderer.invoke('app:open-external', url)
 });

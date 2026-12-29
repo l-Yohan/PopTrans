@@ -59,6 +59,19 @@ $wm = 'C:\Windows\System32\WinMetadata'
 $OutExe = Join-Path $StageDir 'WinBob.exe'
 $SrcDir = Join-Path $RootDir 'native\WinBobLite'
 
+# Embed real version metadata into WinBob.exe Windows Properties
+$AsmInfoPath = Join-Path $WvCache 'AssemblyInfo.cs'
+$AsmVer = "$Version.0"
+$AsmInfo = @"
+using System.Reflection;
+[assembly: AssemblyTitle("WinBob")]
+[assembly: AssemblyDescription("WinBob Lite - Ultra-Fast Desktop Translator & Native OCR")]
+[assembly: AssemblyProduct("WinBob Lite")]
+[assembly: AssemblyVersion("$AsmVer")]
+[assembly: AssemblyFileVersion("$AsmVer")]
+"@
+[System.IO.File]::WriteAllText($AsmInfoPath, $AsmInfo, (New-Object System.Text.UTF8Encoding($false)))
+
 $cscArgs = @(
   '/nologo', '/optimize+', '/target:winexe', '/platform:x64',
   "/out:$OutExe",
@@ -77,6 +90,7 @@ $cscArgs = @(
   "/r:$wm\Windows.Storage.winmd",
   "/r:$CoreDll",
   "/r:$WinFormsDll",
+  $AsmInfoPath,
   (Join-Path $SrcDir 'ConfigStore.cs'),
   (Join-Path $SrcDir 'NativeServices.cs'),
   (Join-Path $SrcDir 'AutoUpdater.cs'),
@@ -102,7 +116,7 @@ WinBob v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
 
 【特点】
 - 体积不到 1 MB！复用 Windows 10/11 系统自带 Edge WebView2 内核，单进程、内存更低、启动更快。
-- 完整保留液态水滴玻璃 UI、5 套主题、译文排序、12 个内置引擎、全局划词与 35ms 原生离线截图 OCR。
+- 完整保留液态水滴玻璃 UI、7 套主题、译文排序、12 个内置引擎、全局划词与 35ms 原生离线截图 OCR。
 - 绿色便携：配置、历史与缓存均保存在同目录 data\ 文件夹内，与 Full 全量版配置 100% 互通。
 
 【默认全局快捷键】（可在界面右上角「热键」自定义）

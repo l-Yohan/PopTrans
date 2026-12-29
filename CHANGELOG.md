@@ -2,6 +2,12 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/WinBob/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v2.3.1] - 2026-12-29
+
+- 新增第 7 套「纯白极简」主题：纯净白底 + 微冷灰画布托底 + 清晰分区边界线 + 译文卡片头/体分层，输入框聚焦与交互态采用柔和浅蓝（告别生硬黑框）
+- 修复初始化阻塞导致界面短暂显示默认 v2.0.0 的问题：app:bootstrap 改为即时非阻塞返回，并清理 index.html / package-lock.json 中残留的 2.0.0 默认版本号
+- 为 Lite 版 WinBob.exe 嵌入真实 AssemblyVersion / FileVersion 元数据，Windows 文件属性中可准确显示 2.3.1.0；release-version.ps1 发版时自动同步全部版本引用
+
 ## [v2.3.0] - 2026-12-29
 
 - 新增应用内自动检查更新与一键原地更新（Full / Lite 双版本同步支持）：启动 6s 后及每 6 小时静默检测 GitHub Releases 新版本（支持自动继承系统代理与 API 限流回退）

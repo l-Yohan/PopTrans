@@ -43,11 +43,35 @@ if ($existingTag) {
   throw "Tag $Tag already exists! Every version is preserved — pick a newer version number."
 }
 
-Write-Host "[1/7] Updating package.json version -> $Version ..."
+Write-Host "[1/7] Updating package.json & fallback version strings -> $Version ..."
 $PkgPath = Join-Path $RootDir 'package.json'
 $PkgRaw = Get-Content $PkgPath -Raw -Encoding UTF8
 $PkgUpdated = [regex]::Replace($PkgRaw, '("version"\s*:\s*)"[^"]+"', "`$1`"$Version`"", 1)
 [System.IO.File]::WriteAllText($PkgPath, $PkgUpdated, (New-Object System.Text.UTF8Encoding($false)))
+
+$IndexPath = Join-Path $RootDir 'public\index.html'
+if (Test-Path $IndexPath) {
+  $IdxRaw = Get-Content $IndexPath -Raw -Encoding UTF8
+  $IdxRaw = [regex]::Replace($IdxRaw, '(id="appVersionBadge">)v[^<]+(</span>)', "`${1}v$Version`$2", 1)
+  $IdxRaw = [regex]::Replace($IdxRaw, "(let appVersion\s*=\s*')[^']+(';)", "`$1$Version`$2", 1)
+  [System.IO.File]::WriteAllText($IndexPath, $IdxRaw, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+$LockPath = Join-Path $RootDir 'package-lock.json'
+if (Test-Path $LockPath) {
+  $LockRaw = Get-Content $LockPath -Raw -Encoding UTF8
+  $reLock = New-Object System.Text.RegularExpressions.Regex('("version"\s*:\s*)"[^"]+"')
+  $LockRaw = $reLock.Replace($LockRaw, "`$1`"$Version`"", 2)
+  [System.IO.File]::WriteAllText($LockPath, $LockRaw, (New-Object System.Text.UTF8Encoding($false)))
+}
+
+$ReadmePath = Join-Path $RootDir 'README.md'
+if (Test-Path $ReadmePath) {
+  $ReadmeRaw = Get-Content $ReadmePath -Raw -Encoding UTF8
+  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'WinBob-v\d+\.\d+\.\d+-win-x64-lite\.zip', "WinBob-v$Version-win-x64-lite.zip")
+  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'WinBob-v\d+\.\d+\.\d+-win-x64-full\.zip', "WinBob-v$Version-win-x64-full.zip")
+  [System.IO.File]::WriteAllText($ReadmePath, $ReadmeRaw, (New-Object System.Text.UTF8Encoding($false)))
+}
 
 Write-Host "[2/7] Prepending $Tag entry to CHANGELOG.md ..."
 $ChangelogPath = Join-Path $RootDir 'CHANGELOG.md'
@@ -131,7 +155,7 @@ $ReleaseNotes = @"
 | **极致轻量版（推荐）** | ``WinBob-$Tag-win-x64-lite.zip`` | **~$LiteSize** | 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐） |
 | **独立全量版** | ``WinBob-$Tag-win-x64-full.zip`` | **~$FullSize** | 精简 Electron 独立内核（不依赖 WebView2）+ 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载 |
 
-> 两版界面（含「液态玻璃」在内 6 套主题）、默认热键（``Alt+1`` 划词 / ``Alt+2`` 离线截图 OCR / ``Alt+A`` 唤出）、12 个内置引擎、开机静默自启及 ``data/config.json`` 配置 **100% 互通**。
+> 两版界面（含「纯白极简」「液态玻璃」在内 7 套主题）、默认热键（``Alt+1`` 划词 / ``Alt+2`` 离线截图 OCR / ``Alt+A`` 唤出）、12 个内置引擎、开机静默自启及 ``data/config.json`` 配置 **100% 互通**。
 
 ### 本版更新内容
 $($EntryLines -join "`n")

@@ -104,7 +104,11 @@ const autoStartManager = createAutoStartManager({
   execPath: process.execPath,
   rootDir: ROOT_DIR
 });
-let autoStartState = { enabled: false, disabledBySystem: false, command: '' };
+let autoStartState = {
+  enabled: Boolean(loadConfig().general?.autoStart),
+  disabledBySystem: false,
+  command: ''
+};
 let autoStartReadyPromise = Promise.resolve(autoStartState);
 let latestUpdateInfo = null;
 let updateCheckTimer = null;
@@ -882,8 +886,7 @@ function createTray() {
 // =========================================================
 // IPC Handlers
 // =========================================================
-ipcMain.handle('app:bootstrap', async () => {
-  try { await autoStartReadyPromise; } catch {}
+ipcMain.handle('app:bootstrap', () => {
   const cfg = loadConfig();
   return {
     isDesktop: true,

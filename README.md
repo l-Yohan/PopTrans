@@ -3,9 +3,9 @@
 灵感源自 macOS **Bob**，专为 Windows 打造的轻量、高性能、高颜值液态水滴玻璃（Liquid Droplet Glass）桌面翻译软件。
 
 > **双版本免安装绿色便携包**：前往右侧 **[Releases](https://github.com/l-Yohan/WinBob/releases/latest)** 按需自选，下载解压后**双击 `WinBob.exe` 即可直接使用**：
-> - **极致轻量版（推荐，~0.3 MB）**：`WinBob-v2.2.0-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
-> - **独立全量版（精简 Electron，~110 MB）**：`WinBob-v2.2.0-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载。
-> 两版界面（6 套主题含「液态玻璃」）、快捷键、12 个内置翻译引擎、开机静默自启及 `data/config.json` 配置 **100% 互通**。
+> - **极致轻量版（推荐，~0.3 MB）**：`WinBob-v2.3.1-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
+> - **独立全量版（精简 Electron，~110 MB）**：`WinBob-v2.3.1-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载。
+> 两版界面（7 套主题含「纯白极简」「液态玻璃」）、快捷键、12 个内置翻译引擎、开机静默自启及 `data/config.json` 配置 **100% 互通**。
 
 ---
 
@@ -18,8 +18,8 @@
   - **填 AppKey 扩展**：小牛翻译（NiuTrans）、AI 语境大模型（DeepSeek / OpenAI / 通义千问 / 智谱 / Kimi / 硅基流动 / Gemini / 本地 Ollama，支持流式输出与标准/学术/口语风格）、彩云小译、腾讯翻译君、火山翻译、阿里云翻译、DeepL / DeepLX、百度翻译、有道智云
   - **译文结果自由排序**：支持在译文卡片直接拖拽标题栏或点 `↑ ↓` 排序，也支持一键切换 **「自定义顺序 / 速度优先」**，自动持久化记住。
   - **外部插件热加载**：支持向 `custom-plugins/` 放入自定义 JS 插件免重启扩展。
-- **6 套液态水滴玻璃主题 & 零卡顿性能**：
-  - 内置「液态玻璃 / 液态极光 / 落日樱霞 / 翡翠冰川 / 暗夜黑曜 / 赛博霓虹」6 套高性能视觉主题，支持零闪烁原子渲染弹出
+- **7 套主题 & 零卡顿性能**：
+  - 内置「纯白极简 / 液态玻璃 / 液态极光 / 落日樱霞 / 翡翠冰川 / 暗夜黑曜 / 赛博霓虹」7 套高性能视觉主题，支持零闪烁原子渲染弹出
   - 输入防抖自动翻译 + 100 条 LRU 内存缓存 0ms 秒出 + 单实例锁 + **开机静默驻留托盘自启**（设置中心与托盘菜单双向同步）
 
 ---
@@ -41,7 +41,7 @@
 
 ## 其他电脑快速下载使用
 
-1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.2.0-win-x64-full.zip`（含 PP-OCRv4 高精度离线 OCR）或 `WinBob-v2.2.0-win-x64-lite.zip`（极致轻量）。
+1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.3.1-win-x64-full.zip`（含 PP-OCRv4 高精度离线 OCR）或 `WinBob-v2.3.1-win-x64-lite.zip`（极致轻量）。
 2. 解压到任意文件夹（例如 `D:\WinBob`）。
 3. 双击 **`WinBob.exe`** 启动：
    - 所有配置、历史与缓存自动保存在同目录 `data/` 下，不污染系统盘；

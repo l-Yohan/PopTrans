@@ -30,33 +30,137 @@ fn estimate_border_color(img: &RgbImage) -> Rgb<u8> {
     Rgb([(r / 4) as u8, (g / 4) as u8, (b / 4) as u8])
 }
 
+fn rgb_luma(p: &Rgb<u8>) -> u8 {
+    ((77u32 * p[0] as u32 + 150u32 * p[1] as u32 + 29u32 * p[2] as u32) >> 8) as u8
+}
+
+fn build_luma_histogram(src: &RgbImage) -> ([u64; 256], u64) {
+    let mut hist = [0u64; 256];
+    let w = src.width();
+    let h = src.height();
+    let step = if (w as u64) * (h as u64) > 200_000 { 2 } else { 1 };
+    let mut total = 0u64;
+    let mut y = 0;
+    while y < h {
+        let mut x = 0;
+        while x < w {
+            let l = rgb_luma(src.get_pixel(x, y)) as usize;
+            hist[l] += 1;
+            total += 1;
+            x += step;
+        }
+        y += step;
+    }
+    (hist, total.max(1))
+}
+
+fn hist_percentile(hist: &[u64; 256], total: u64, pct: f64) -> u8 {
+    let target = ((total as f64) * pct.clamp(0.0, 1.0)).round() as u64;
+    let mut acc = 0u64;
+    for (v, &c) in hist.iter().enumerate() {
+        acc += c;
+        if acc >= target {
+            return v as u8;
+        }
+    }
+    255
+}
+
+fn is_dark_background(src: &RgbImage) -> bool {
+    let (hist, total) = build_luma_histogram(src);
+    let median = hist_percentile(&hist, total, 0.50);
+    if median < 120 {
+        return true;
+    }
+    let bg = estimate_border_color(src);
+    rgb_luma(&bg) < 110 && median < 138
+}
+
+fn normalize_for_ocr_light_bg(src: &RgbImage) -> RgbImage {
+    let invert = is_dark_background(src);
+    let w = src.width();
+    let h = src.height();
+    let mut lumas = Vec::with_capacity((w as usize) * (h as usize));
+    let mut hist = [0u64; 256];
+
+    for p in src.pixels() {
+        let mut l = rgb_luma(p);
+        if invert {
+            l = 255 - l;
+        }
+        lumas.push(l);
+        hist[l as usize] += 1;
+    }
+
+    let total = (lumas.len() as u64).max(1);
+    let bg_hi = hist_percentile(&hist, total, 0.80).max(140);
+    let fg_lo = hist_percentile(&hist, total, 0.01).min(bg_hi.saturating_sub(35));
+    let span = (bg_hi.saturating_sub(fg_lo)).max(1) as f32;
+
+    let mut out = RgbImage::new(w, h);
+    for (px, l) in out.pixels_mut().zip(lumas.into_iter()) {
+        let v = if l >= bg_hi {
+            255u8
+        } else if l <= fg_lo {
+            0u8
+        } else {
+            (((l - fg_lo) as f32 / span) * 255.0).round().clamp(0.0, 255.0) as u8
+        };
+        *px = Rgb([v, v, v]);
+    }
+    out
+}
+
 pub fn prepare_image_for_winrt_ocr(src: &RgbImage) -> RgbImage {
     let sw = src.width();
     let sh = src.height();
-    let scale = if sh < 80 && sw < 1000 {
+    let scale = if sh < 90 && sw < 1000 {
         3.0
-    } else if sh < 160 && sw < 1200 {
-        2.4
-    } else if sh < 300 && sw < 1400 {
-        1.8
+    } else if sh < 240 && sw < 1200 {
+        2.6
+    } else if sh < 450 && sw < 1400 {
+        2.0
     } else {
-        1.0
+        1.5
     };
 
+    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 2600);
+    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 2600);
+    let pad = 32u32;
+
+    let normalized = normalize_for_ocr_light_bg(src);
+    let resized = if nw == sw && nh == sh {
+        normalized
+    } else {
+        image::imageops::resize(&normalized, nw, nh, FilterType::CatmullRom)
+    };
+
+    let mut out = RgbImage::from_pixel(nw + pad * 2, nh + pad * 2, Rgb([255, 255, 255]));
+    image::imageops::overlay(&mut out, &resized, pad as i64, pad as i64);
+    out
+}
+
+fn prepare_image_color_fallback(src: &RgbImage) -> RgbImage {
+    let sw = src.width();
+    let sh = src.height();
+    let scale = if sh < 120 && sw < 1000 {
+        2.6
+    } else if sh < 300 && sw < 1300 {
+        2.0
+    } else {
+        1.2
+    };
     let nw = ((sw as f64 * scale).round() as u32).clamp(1, 2400);
     let nh = ((sh as f64 * scale).round() as u32).clamp(1, 2400);
     let pad = 24u32;
     let bg = estimate_border_color(src);
-
     let resized = if nw == sw && nh == sh {
         src.clone()
     } else {
-        image::imageops::resize(src, nw, nh, FilterType::Lanczos3)
+        image::imageops::resize(src, nw, nh, FilterType::CatmullRom)
     };
-    let sharpened = image::imageops::unsharpen(&resized, 0.85, 2);
-
     let mut out = RgbImage::from_pixel(nw + pad * 2, nh + pad * 2, bg);
-    image::imageops::overlay(&mut out, &sharpened, pad as i64, pad as i64);
+    image::imageops::overlay(&mut out, &resized, pad as i64, pad as i64);
     out
 }
 
@@ -148,44 +252,97 @@ fn clean_cjk_spaces(text: &str) -> String {
 }
 
 #[cfg(target_os = "windows")]
-pub fn run_local_native_ocr_from_rgb(img: &RgbImage) -> Result<(String, String), String> {
-    use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
-    use windows::Media::Ocr::OcrEngine;
-    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
-    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+fn is_cjk_char(ch: char) -> bool {
+    ('\u{4E00}'..='\u{9FFF}').contains(&ch)
+        || ('\u{3400}'..='\u{4DBF}').contains(&ch)
+        || ('\u{3040}'..='\u{30FF}').contains(&ch)
+}
 
-    unsafe {
-        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+#[cfg(target_os = "windows")]
+fn score_ocr_text(text: &str) -> i32 {
+    let chars: Vec<char> = text.chars().collect();
+    if chars.is_empty() {
+        return -1000;
+    }
+    let mut score = 0i32;
+    let mut ascii_words = 0i32;
+    let mut cjk_count = 0i32;
+    let mut isolated_cjk = 0i32;
+    let mut kana_count = 0i32;
+
+    for (i, &ch) in chars.iter().enumerate() {
+        if ch.is_ascii_alphanumeric() {
+            score += 2;
+            ascii_words += 1;
+        } else if ('\u{4E00}'..='\u{9FFF}').contains(&ch) {
+            cjk_count += 1;
+            let prev_cjk = i > 0 && is_cjk_char(chars[i - 1]);
+            let next_cjk = i + 1 < chars.len() && is_cjk_char(chars[i + 1]);
+            if !prev_cjk && !next_cjk {
+                isolated_cjk += 1;
+            } else {
+                score += 3;
+            }
+        } else if ('\u{3040}'..='\u{30FF}').contains(&ch) {
+            kana_count += 1;
+        } else if ch.is_ascii_punctuation() || ch.is_whitespace() {
+            score += 1;
+        } else {
+            score -= 2;
+        }
     }
 
-    let prepared = prepare_image_for_winrt_ocr(img);
-    let png_bytes = rgb_to_png_bytes(&prepared)?;
+    // Penalize stray single CJK/kana artifacts mixed into predominantly Latin text
+    if ascii_words > cjk_count * 2 {
+        score -= isolated_cjk * 8;
+        score -= kana_count * 10;
+    } else {
+        score += isolated_cjk;
+    }
+    score
+}
 
-    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
-        .ok()
-        .or_else(|| {
-            OcrEngine::AvailableRecognizerLanguages()
-                .ok()
-                .and_then(|langs| {
-                    if langs.Size().unwrap_or(0) > 0 {
-                        langs
-                            .GetAt(0)
-                            .ok()
-                            .and_then(|l| OcrEngine::TryCreateFromLanguage(&l).ok())
-                    } else {
-                        None
+#[cfg(target_os = "windows")]
+fn recognize_with_engine(
+    engine: &windows::Media::Ocr::OcrEngine,
+    bitmap: &windows::Graphics::Imaging::SoftwareBitmap,
+) -> Result<String, String> {
+    let result = engine
+        .RecognizeAsync(bitmap)
+        .map_err(|e| format!("OCR 识别启动失败: {}", e))?
+        .join()
+        .map_err(|e| format!("OCR 识别执行失败: {}", e))?;
+
+    let mut lines_out = Vec::new();
+    if let Ok(lines) = result.Lines() {
+        let count = lines.Size().unwrap_or(0);
+        for i in 0..count {
+            if let Ok(line) = lines.GetAt(i) {
+                if let Ok(txt) = line.Text() {
+                    let t = txt.to_string();
+                    if !t.trim().is_empty() {
+                        lines_out.push(t);
                     }
-                })
-        })
-        .ok_or_else(|| "Windows 本地 OCR 引擎不可用，请确认已安装系统语言包".to_string())?;
+                }
+            }
+        }
+    }
+    let raw_text = if lines_out.is_empty() {
+        result.Text().map(|s| s.to_string()).unwrap_or_default()
+    } else {
+        lines_out.join("\n")
+    };
+    Ok(clean_cjk_spaces(&raw_text))
+}
 
-    let lang = engine
-        .RecognizerLanguage()
-        .ok()
-        .and_then(|l| l.LanguageTag().ok())
-        .map(|s| s.to_string())
-        .unwrap_or_else(|| "系统默认".to_string());
+#[cfg(target_os = "windows")]
+fn rgb_to_winrt_bitmap(
+    img: &RgbImage,
+) -> Result<windows::Graphics::Imaging::SoftwareBitmap, String> {
+    use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
 
+    let png_bytes = rgb_to_png_bytes(img)?;
     let stream =
         InMemoryRandomAccessStream::new().map_err(|e| format!("创建 OCR 内存流失败: {}", e))?;
     let writer =
@@ -222,37 +379,98 @@ pub fn run_local_native_ocr_from_rgb(img: &RgbImage) -> Result<(String, String),
         bitmap = SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
             .map_err(|e| format!("转换 Bgra8 失败: {}", e))?;
     }
+    Ok(bitmap)
+}
 
-    let result = engine
-        .RecognizeAsync(&bitmap)
-        .map_err(|e| format!("OCR 识别启动失败: {}", e))?
-        .join()
-        .map_err(|e| format!("OCR 识别执行失败: {}", e))?;
+#[cfg(target_os = "windows")]
+pub fn run_local_native_ocr_from_rgb(img: &RgbImage) -> Result<(String, String), String> {
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
 
-    let mut lines_out = Vec::new();
-    if let Ok(lines) = result.Lines() {
-        let count = lines.Size().unwrap_or(0);
-        for i in 0..count {
-            if let Ok(line) = lines.GetAt(i) {
-                if let Ok(txt) = line.Text() {
-                    let t = txt.to_string();
-                    if !t.trim().is_empty() {
-                        lines_out.push(t);
+    unsafe {
+        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+    }
+
+    let primary_engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .ok()
+        .or_else(|| {
+            OcrEngine::AvailableRecognizerLanguages()
+                .ok()
+                .and_then(|langs| {
+                    if langs.Size().unwrap_or(0) > 0 {
+                        langs
+                            .GetAt(0)
+                            .ok()
+                            .and_then(|l| OcrEngine::TryCreateFromLanguage(&l).ok())
+                    } else {
+                        None
                     }
+                })
+        })
+        .ok_or_else(|| "Windows 本地 OCR 引擎不可用，请确认已安装系统语言包".to_string())?;
+
+    let primary_lang = primary_engine
+        .RecognizerLanguage()
+        .ok()
+        .and_then(|l| l.LanguageTag().ok())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "系统默认".to_string());
+
+    // Optional secondary English engine when user profile language is non-English (e.g. zh-Hans-CN)
+    let english_engine = if !primary_lang.to_ascii_lowercase().starts_with("en") {
+        OcrEngine::AvailableRecognizerLanguages()
+            .ok()
+            .and_then(|langs| {
+                let count = langs.Size().unwrap_or(0);
+                for i in 0..count {
+                    if let Ok(l) = langs.GetAt(i) {
+                        if let Ok(tag) = l.LanguageTag() {
+                            if tag.to_string().to_ascii_lowercase().starts_with("en") {
+                                if let Ok(eng) = OcrEngine::TryCreateFromLanguage(&l) {
+                                    return Some((tag.to_string(), eng));
+                                }
+                            }
+                        }
+                    }
+                }
+                None
+            })
+    } else {
+        None
+    };
+
+    let prepared = prepare_image_for_winrt_ocr(img);
+    let bitmap = rgb_to_winrt_bitmap(&prepared)?;
+    let mut best_text = recognize_with_engine(&primary_engine, &bitmap)?;
+    let mut best_lang = primary_lang.clone();
+    let mut best_score = score_ocr_text(&best_text);
+
+    if let Some((en_tag, en_eng)) = &english_engine {
+        if let Ok(en_text) = recognize_with_engine(en_eng, &bitmap) {
+            let en_score = score_ocr_text(&en_text);
+            if en_score > best_score + 4 {
+                best_text = en_text;
+                best_lang = en_tag.clone();
+                best_score = en_score;
+            }
+        }
+    }
+
+    // Fallback to color upscaled image if normalized grayscale yielded empty or very poor output
+    if best_text.trim().is_empty() || best_score < 6 {
+        let fallback_img = prepare_image_color_fallback(img);
+        if let Ok(fb_bitmap) = rgb_to_winrt_bitmap(&fallback_img) {
+            if let Ok(fb_text) = recognize_with_engine(&primary_engine, &fb_bitmap) {
+                let fb_score = score_ocr_text(&fb_text);
+                if fb_score > best_score {
+                    best_text = fb_text;
+                    best_lang = primary_lang;
                 }
             }
         }
     }
-    let raw_text = if lines_out.is_empty() {
-        result.Text().map(|s| s.to_string()).unwrap_or_default()
-    } else {
-        lines_out.join("\n")
-    };
 
-    Ok((
-        format!("Windows 本地离线 OCR ({})", lang),
-        clean_cjk_spaces(&raw_text),
-    ))
+    Ok((format!("Windows 本地离线 OCR ({})", best_lang), best_text))
 }
 
 #[cfg(target_os = "macos")]
@@ -483,11 +701,23 @@ mod tests {
     fn ocr_preprocessors_upscale_small_crops_and_pad() {
         let small = RgbImage::from_pixel(200, 50, Rgb([245, 245, 245]));
         let w_out = prepare_image_for_winrt_ocr(&small);
-        assert_eq!(w_out.width(), 200 * 3 + 24 * 2);
-        assert_eq!(w_out.height(), 50 * 3 + 24 * 2);
+        assert_eq!(w_out.width(), 200 * 3 + 32 * 2);
+        assert_eq!(w_out.height(), 50 * 3 + 32 * 2);
 
         let r_out = prepare_image_for_rapid_ocr(&small);
         assert_eq!(r_out.width(), 200 * 2 + 16 * 2);
         assert_eq!(r_out.height(), 50 * 2 + 16 * 2);
+    }
+
+    #[test]
+    fn dark_background_inverts_to_light_bg_with_dark_text() {
+        let mut dark = RgbImage::from_pixel(120, 40, Rgb([26, 26, 28]));
+        for x in 20..100 {
+            dark.put_pixel(x, 20, Rgb([225, 225, 225]));
+        }
+        assert!(is_dark_background(&dark));
+        let norm = normalize_for_ocr_light_bg(&dark);
+        assert!(norm.get_pixel(0, 0)[0] >= 245);
+        assert!(norm.get_pixel(50, 20)[0] <= 20);
     }
 }

@@ -2158,7 +2158,7 @@
         <div class="drawer-header">
           <div class="drawer-title" style="display:flex; align-items:center; gap:6px;">
             <span>设置中心</span>
-            <span class="brand-badge" id="appVersionBadge">v3.2.2</span>
+            <span class="brand-badge" id="appVersionBadge">v3.2.3</span>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <button class="cfg-toggle-btn" id="reloadPluginsBtn" title="重新扫描外部自定义插件目录">刷新插件</button>
@@ -2227,6 +2227,10 @@
       </div>
 
       <div id="ocrStatusBar" style="font-size:11px; color:var(--text-secondary); text-align:center; min-height:15px;"></div>
+      <div id="rapidOcrInstallBox" style="display:none; align-items:center; justify-content:space-between; gap:8px; padding:7px 10px; border-radius:10px; background:var(--surface-subtle); border:1px solid var(--glass-border-subtle); font-size:10.5px;">
+        <span id="rapidOcrInstallText" style="color:var(--text-secondary);">系统原生 OCR 可用 · 如需更高精度可按需下载 PP-OCRv4（约 20 MB）</span>
+        <button type="button" class="cfg-toggle-btn" id="rapidOcrModalBtn" style="white-space:nowrap; flex-shrink:0;">一键下载</button>
+      </div>
     </div>
   </div>
 
@@ -2265,6 +2269,10 @@
       async startSnip() {
         if (IS_DESKTOP) return window.poptrans.startSnip();
         return (await fetch('/api/ocr/snip', { method: 'POST' })).json();
+      },
+      async installRapidOcr() {
+        if (IS_DESKTOP && window.poptrans && window.poptrans.installRapidOcr) return window.poptrans.installRapidOcr();
+        return { ok: false, error: '当前环境不支持下载 RapidOCR' };
       },
       async recheckHotkeys() {
         if (IS_DESKTOP && window.poptrans && window.poptrans.recheckHotkeys) return window.poptrans.recheckHotkeys();
@@ -2336,8 +2344,12 @@
     let appConfig = null;
     let appHistory = [];
     let defaultShortcuts = {};
-    let appVersion = '3.2.2';
+    let appVersion = '3.2.3';
     let appReleasesUrl = 'https://github.com/l-Yohan/PopTrans/releases';
+    let rapidOcrAvailable = false;
+    let rapidOcrInstalling = false;
+    let softwareRenderActive = false;
+    let isWindowsPlatform = true;
     let customPluginDir = '';
     let currentSettingsTab = 'plugins';
     let currentTone = 'standard';
@@ -3436,7 +3448,22 @@
         <div class="shortcut-card">
           <div class="shortcut-info"><h4>自动检查更新</h4><p>发现 GitHub 新版本时轻提示，支持一键原地更新</p></div>
           <label class="switch"><input type="checkbox" id="autoCheckUpdateToggle" ${autoCheckUpd ? 'checked' : ''} /><span class="slider"></span></label>
-        </div>` : ''}
+        </div>
+        ${isWindowsPlatform ? `
+        <div class="shortcut-card">
+          <div class="shortcut-info">
+            <h4>离线 OCR 引擎（PP-OCRv4）</h4>
+            <p id="settingsRapidOcrDesc">${rapidOcrAvailable ? '已安装高精度 PP-OCRv4 离线模型（自动优先使用）' : '当前使用系统原生 WinRT OCR · 如缺失或识别率不足可按需下载（~20 MB）'}</p>
+          </div>
+          <button type="button" class="cfg-toggle-btn ${rapidOcrAvailable ? 'active' : ''}" id="settingsRapidOcrBtn" ${rapidOcrAvailable || rapidOcrInstalling ? 'disabled' : ''}>${rapidOcrAvailable ? '已安装' : (rapidOcrInstalling ? '下载中...' : '一键下载')}</button>
+        </div>
+        <div class="shortcut-card">
+          <div class="shortcut-info">
+            <h4>兼容软件渲染模式</h4>
+            <p>解决老显卡/虚拟机/RDP 下的黑屏或透明窗口异常（下次启动生效）</p>
+          </div>
+          <label class="switch"><input type="checkbox" id="softwareRenderToggle" ${appConfig?.general?.softwareRender ? 'checked' : ''} /><span class="slider"></span></label>
+        </div>` : ''}` : ''}
       `;
 
       container.querySelectorAll('[data-pick-theme]').forEach(card => {
@@ -3559,6 +3586,19 @@
       if (autoCheckUpdateToggle) {
         autoCheckUpdateToggle.addEventListener('change', (e) => {
           saveConfigPatch({ general: { autoCheckUpdate: e.target.checked } });
+        });
+      }
+
+      const settingsRapidOcrBtn = container.querySelector('#settingsRapidOcrBtn');
+      if (settingsRapidOcrBtn) {
+        settingsRapidOcrBtn.addEventListener('click', () => triggerInstallRapidOcr());
+      }
+
+      const softwareRenderToggle = container.querySelector('#softwareRenderToggle');
+      if (softwareRenderToggle) {
+        softwareRenderToggle.addEventListener('change', async (e) => {
+          await saveConfigPatch({ general: { softwareRender: e.target.checked } });
+          showToast(e.target.checked ? '已开启兼容软件渲染模式，重启 PopTrans 后生效' : '已切换回硬件加速模式，重启 PopTrans 后生效');
         });
       }
     }
@@ -4405,11 +4445,98 @@
     const ocrPreviewImg = document.getElementById('ocrPreviewImg');
     const ocrStatusBar = document.getElementById('ocrStatusBar');
     const ocrModeHint = document.getElementById('ocrModeHint');
+    const rapidOcrInstallBox = document.getElementById('rapidOcrInstallBox');
+    const rapidOcrInstallText = document.getElementById('rapidOcrInstallText');
+    const rapidOcrModalBtn = document.getElementById('rapidOcrModalBtn');
+
+    function syncRapidOcrInstallUI(progressText = '') {
+      if (rapidOcrInstallBox) {
+        const shouldShow = IS_DESKTOP && isWindowsPlatform && !rapidOcrAvailable;
+        rapidOcrInstallBox.style.display = shouldShow ? 'flex' : 'none';
+      }
+      if (rapidOcrInstallText) {
+        rapidOcrInstallText.textContent = progressText || (rapidOcrInstalling ? '正在准备下载 PP-OCRv4...' : '系统原生 OCR 可用 · 如缺失或需更高精度可下载 PP-OCRv4（~20 MB）');
+      }
+      if (rapidOcrModalBtn) {
+        rapidOcrModalBtn.disabled = rapidOcrInstalling || rapidOcrAvailable;
+        rapidOcrModalBtn.textContent = rapidOcrAvailable ? '已安装' : (rapidOcrInstalling ? '安装中...' : '一键下载');
+      }
+      const sDesc = document.getElementById('settingsRapidOcrDesc');
+      const sBtn = document.getElementById('settingsRapidOcrBtn');
+      if (sDesc) {
+        sDesc.textContent = progressText || (rapidOcrAvailable ? '已安装高精度 PP-OCRv4 离线模型（自动优先使用）' : '当前使用系统原生 WinRT OCR · 如缺失或识别率不足可按需下载（~20 MB）');
+      }
+      if (sBtn) {
+        sBtn.disabled = rapidOcrInstalling || rapidOcrAvailable;
+        sBtn.classList.toggle('active', rapidOcrAvailable);
+        sBtn.textContent = rapidOcrAvailable ? '已安装' : (rapidOcrInstalling ? '下载中...' : '一键下载');
+      }
+    }
+
+    async function triggerInstallRapidOcr() {
+      if (rapidOcrInstalling || rapidOcrAvailable) return;
+      rapidOcrInstalling = true;
+      syncRapidOcrInstallUI('正在连接下载 PP-OCRv4 组件（~20 MB）...');
+      try {
+        const res = await Backend.installRapidOcr();
+        if (res && res.ok) {
+          rapidOcrAvailable = Boolean(res.rapidOcrAvailable !== false);
+          rapidOcrInstalling = false;
+          syncRapidOcrInstallUI();
+          syncOcrModeUI();
+          showToast('PP-OCRv4 高精度离线 OCR 安装完成，已自动启用');
+        } else {
+          rapidOcrInstalling = false;
+          const err = (res && res.error) || '下载失败，请检查网络或代理设置';
+          syncRapidOcrInstallUI(`安装失败：${err}`);
+          showToast(`RapidOCR 安装失败：${err}`);
+        }
+      } catch (err) {
+        rapidOcrInstalling = false;
+        const msg = err.message || '下载失败';
+        syncRapidOcrInstallUI(`安装失败：${msg}`);
+        showToast(`RapidOCR 安装失败：${msg}`);
+      }
+    }
+
+    if (rapidOcrModalBtn) {
+      rapidOcrModalBtn.addEventListener('click', () => triggerInstallRapidOcr());
+    }
+    if (IS_DESKTOP && window.poptrans && window.poptrans.onOcrInstallEvent) {
+      window.poptrans.onOcrInstallEvent((ev) => {
+        if (!ev) return;
+        if (ev.stage === 'downloading') {
+          const pct = Number(ev.percent) || 0;
+          const dlMb = ((Number(ev.downloadedBytes) || 0) / (1024 * 1024)).toFixed(1);
+          const totMb = ev.totalBytes ? ((Number(ev.totalBytes)) / (1024 * 1024)).toFixed(1) : '20.2';
+          syncRapidOcrInstallUI(`正在下载 PP-OCRv4：${pct}%（${dlMb} / ${totMb} MB）`);
+        } else if (ev.stage === 'extracting') {
+          syncRapidOcrInstallUI(ev.message || '正在解压并部署 PP-OCRv4 模型...');
+        } else if (ev.stage === 'done') {
+          rapidOcrAvailable = true;
+          rapidOcrInstalling = false;
+          syncRapidOcrInstallUI();
+          syncOcrModeUI();
+        } else if (ev.stage === 'error') {
+          rapidOcrInstalling = false;
+          syncRapidOcrInstallUI(`安装失败：${ev.error || '未知错误'}`);
+        }
+      });
+    }
 
     function syncOcrModeUI() {
       const mode = appConfig?.general?.ocrMode || 'local';
       document.querySelectorAll('[data-ocr-mode]').forEach(t => t.classList.toggle('active', t.dataset.ocrMode === mode));
-      ocrModeHint.textContent = mode === 'ai' ? 'AI 视觉大模型识别（需填 AI Key，复杂排版/公式更准）' : '内置 PP-OCRv4 中英高精度离线识别，免 Key、不乱码';
+      if (mode === 'ai') {
+        ocrModeHint.textContent = 'AI 视觉大模型识别（需填 AI Key，复杂排版/公式更准）';
+      } else if (rapidOcrAvailable) {
+        ocrModeHint.textContent = '已启用 PP-OCRv4 中英高精度离线识别，免 Key、不乱码';
+      } else if (!isWindowsPlatform) {
+        ocrModeHint.textContent = '已启用系统原生 Apple Vision 高精度离线 OCR，免 Key';
+      } else {
+        ocrModeHint.textContent = '当前使用 Windows 原生 WinRT 离线 OCR（可按需下载 PP-OCRv4 提升精度）';
+      }
+      syncRapidOcrInstallUI();
     }
     function openOcrModal() { closeAllSelects(); syncOcrModeUI(); ocrStatusBar.textContent = ''; ocrModalBackdrop.classList.add('open'); syncModalLock(); }
 
@@ -4525,9 +4652,14 @@
         syncAutoStartUI();
         if (data.updateInfo) latestUpdateInfo = data.updateInfo;
         if (typeof data.canSelfUpdate === 'boolean') canSelfUpdate = data.canSelfUpdate;
+        if (typeof data.rapidOcrAvailable === 'boolean') rapidOcrAvailable = data.rapidOcrAvailable;
+        if (typeof data.softwareRender === 'boolean') softwareRenderActive = data.softwareRender;
+        if (data.platform) isWindowsPlatform = data.platform === 'windows';
         renderUpdateUI();
         if (data.updatedFrom) {
           showToast(`已成功更新至 PopTrans v${appVersion}`);
+        } else if (data.runningInTempArchive) {
+          showToast('检测到正在压缩包临时目录中运行，建议先完整解压到固定文件夹，以免配置丢失');
         }
 
         applyAppearance();

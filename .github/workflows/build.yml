@@ -75,7 +75,7 @@ jobs:
           shared-key: ${{ matrix.target }}
 
       - name: Build Windows portable ZIP
-        if: matrix.os_kind == 'windows'
+        if: matrix.os_kind == 'windows' && github.event_name == 'workflow_dispatch'
         shell: pwsh
         run: |
           cargo build --release --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
@@ -116,6 +116,7 @@ jobs:
           cp -f "$DMG" "release-assets/PopTrans-v${VER}-macos-${{ matrix.arch }}.dmg"
 
       - uses: actions/upload-artifact@v4
+        if: matrix.os_kind != 'windows' || github.event_name == 'workflow_dispatch'
         with:
           name: assets-${{ matrix.target }}
           path: release-assets/*

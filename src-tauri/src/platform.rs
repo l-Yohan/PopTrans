@@ -926,6 +926,152 @@ mod imp {
             }
         }
     }
+
+    pub fn is_running_in_temp_archive_dir() -> bool {
+        let exe = std::env::current_exe()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if exe.is_empty() {
+            return false;
+        }
+        [
+            "\\temp\\temp",
+            "\\rar$",
+            "\\7zo",
+            "\\wz",
+            ".zip\\",
+            ".rar\\",
+        ]
+        .iter()
+        .any(|pat| exe.contains(pat))
+    }
+
+    pub fn find_bundled_webview2_bootstrapper() -> Option<std::path::PathBuf> {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|p| p.parent().map(|d| d.to_path_buf()))?;
+        for name in ["MicrosoftEdgeWebview2Setup.exe", "WebView2Setup.exe"] {
+            let p = exe_dir.join(name);
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+        None
+    }
+
+    pub fn install_or_repair_webview2_and_relaunch(proxy_url: &str) -> Result<bool, String> {
+        const WEBVIEW2_BOOTSTRAPPER_URL: &str =
+            "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
+
+        let setup_exe = if let Some(bundled) = find_bundled_webview2_bootstrapper() {
+            bundled
+        } else {
+            let dest = std::env::temp_dir().join("PopTrans-WebView2Setup.exe");
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| format!("初始化下载运行时失败: {}", e))?;
+            let bytes = rt.block_on(async {
+                let client =
+                    crate::translators::build_http_client(proxy_url, Duration::from_secs(60))?;
+                let resp = client
+                    .get(WEBVIEW2_BOOTSTRAPPER_URL)
+                    .header("User-Agent", "PopTrans-Installer/1.0")
+                    .send()
+                    .await
+                    .map_err(|e| format!("下载 WebView2 引导器失败: {}", e))?;
+                if !resp.status().is_success() {
+                    return Err(format!(
+                        "下载 WebView2 引导器失败 (HTTP {})",
+                        resp.status().as_u16()
+                    ));
+                }
+                resp.bytes()
+                    .await
+                    .map_err(|e| format!("读取 WebView2 引导器数据失败: {}", e))
+            })?;
+            if bytes.len() < 200_000 || !bytes.starts_with(b"MZ") {
+                return Err("下载的 WebView2 引导器文件无效或被网络拦截".to_string());
+            }
+            std::fs::write(&dest, &bytes)
+                .map_err(|e| format!("保存 WebView2 引导器失败: {}", e))?;
+            dest
+        };
+
+        let status = std::process::Command::new(&setup_exe)
+            .args(["/silent", "/install"])
+            .status()
+            .map_err(|e| format!("启动 WebView2 安装器失败: {}", e))?;
+
+        if is_webview2_installed() {
+            let cur_exe = std::env::current_exe()
+                .map_err(|e| format!("定位当前程序失败: {}", e))?;
+            let cur_dir = cur_exe
+                .parent()
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| std::path::PathBuf::from("."));
+            let args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+            let _ = std::process::Command::new(&cur_exe)
+                .args(args)
+                .current_dir(cur_dir)
+                .spawn();
+            return Ok(true);
+        }
+
+        Err(format!(
+            "安装器已退出（code {:?}），但尚未检测到 WebView2 运行时",
+            status.code()
+        ))
+    }
+
+    pub fn prompt_and_repair_webview2(title: &str, message: &str, proxy_url: &str) -> bool {
+        let title_w = to_wide(title);
+        let msg_w = to_wide(message);
+        let res = unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                msg_w.as_ptr(),
+                title_w.as_ptr(),
+                MB_YESNO | MB_ICONWARNING,
+            )
+        };
+        if res != IDYES {
+            return false;
+        }
+        match install_or_repair_webview2_and_relaunch(proxy_url) {
+            Ok(true) => true,
+            Ok(false) => false,
+            Err(err_msg) => {
+                let err_title = to_wide("WebView2 自动安装/修复未完成");
+                let err_body = to_wide(&format!(
+                    "{}\n\n是否立即在浏览器中打开微软官方 WebView2 下载页面手动安装？",
+                    err_msg
+                ));
+                let open_res = unsafe {
+                    MessageBoxW(
+                        std::ptr::null_mut(),
+                        err_body.as_ptr(),
+                        err_title.as_ptr(),
+                        MB_YESNO | MB_ICONERROR,
+                    )
+                };
+                if open_res == IDYES {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("cmd")
+                        .args([
+                            "/c",
+                            "start",
+                            "",
+                            "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                        ])
+                        .creation_flags(0x08000000)
+                        .spawn();
+                }
+                false
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -1057,6 +1203,14 @@ mod imp {
     pub fn show_fatal_error_dialog(_title: &str, message: &str, _offer_webview2_download: bool) {
         eprintln!("[PopTrans] {}", message);
     }
+
+    pub fn is_running_in_temp_archive_dir() -> bool {
+        false
+    }
+
+    pub fn prompt_and_repair_webview2(_title: &str, _message: &str, _proxy_url: &str) -> bool {
+        false
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -1111,6 +1265,14 @@ mod imp {
 
     pub fn show_fatal_error_dialog(_title: &str, message: &str, _offer_webview2_download: bool) {
         eprintln!("[PopTrans] {}", message);
+    }
+
+    pub fn is_running_in_temp_archive_dir() -> bool {
+        false
+    }
+
+    pub fn prompt_and_repair_webview2(_title: &str, _message: &str, _proxy_url: &str) -> bool {
+        false
     }
 }
 

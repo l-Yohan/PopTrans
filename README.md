@@ -38,8 +38,14 @@
 
 ## 下载与使用
 
-1. 前往 **[Releases 页面](https://github.com/l-Yohan/PopTrans/releases/latest)** 下载 `PopTrans-v3.2.2-win-x64.zip`（Windows）或 macOS `.dmg`（由 GitHub Actions 自动构建）。
-2. Windows 解压后直接双击 `PopTrans.exe` 即可使用（配置保存在同目录 `data/` 下）。
+**系统要求**：Windows 10 / 11（64 位）或 macOS 10.15+。不内置百兆级固定版 WebView2 运行时；如电脑缺失或损坏 WebView2，启动时会自动提示并一键安装/修复微软官方运行时。
+
+1. 前往 **[Releases 页面](https://github.com/l-Yohan/PopTrans/releases/latest)** 按需选择：
+   - **Windows 绿色版（约 3 MB）**：`PopTrans-v3.2.3-win-x64.zip` — 正常 Win10/11 推荐，缺 WebView2 时自动联网安装，支持应用内按需一键下载 PP-OCRv4 高精度 OCR（约 20 MB）。
+   - **Windows 引导版（约 5 MB）**：`PopTrans-v3.2.3-win-x64-auto-webview2.zip` — 内置微软官方 WebView2 引导器，适合旧版/LTSC/精简版系统直接拉起安装。
+   - **Windows 增强 OCR 版（约 24 MB）**：`PopTrans-v3.2.3-win-x64-ocr.zip` — 内置 WebView2 引导器 + PP-OCRv4 离线模型，解压即享高精度离线识字。
+   - **macOS**：`PopTrans-v3.2.3-macos-aarch64.dmg`（Apple Silicon）/ `PopTrans-v3.2.3-macos-x64.dmg`（Intel），由 GitHub Actions 自动构建。
+2. Windows 解压到固定目录后双击 `PopTrans.exe` 即可使用（配置保存在同目录 `data/` 下）。如遇老显卡/虚拟机/RDP 黑屏或透明异常，程序会自动降级为兼容软件渲染模式。
 
 ---
 

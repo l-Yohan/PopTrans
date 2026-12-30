@@ -31,6 +31,7 @@ pub fn default_config() -> Value {
             "customWindowWidth": null,
             "customWindowHeight": null,
             "alwaysOnTop": false,
+            "softwareRender": false,
             "autoTranslate": true,
             "autoTranslateDelay": 300,
             "autoCheckUpdate": true,

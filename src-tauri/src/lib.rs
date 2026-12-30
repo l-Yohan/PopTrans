@@ -56,6 +56,8 @@ struct AppRuntime {
     is_hotkey_busy: AtomicBool,
     pending_focus_input: AtomicBool,
     frontend_ready: AtomicBool,
+    software_render: AtomicBool,
+    is_installing_rapid_ocr: AtomicBool,
     snip_visible: AtomicBool,
     snip_loaded: AtomicBool,
     active_translate_req_id: AtomicU64,
@@ -72,6 +74,7 @@ struct AppRuntime {
     latest_update: Mutex<Option<Value>>,
     updated_from: String,
     is_autostart_launch: bool,
+    running_in_temp_archive: bool,
     outside_stop: Mutex<Option<Arc<AtomicBool>>>,
     cached_screen: Mutex<Option<CapturedScreen>>,
     webview_data_dir: Mutex<Option<std::path::PathBuf>>,
@@ -635,6 +638,11 @@ fn ensure_snip_window(app: &AppHandle, rt: &Arc<AppRuntime>) -> Option<tauri::We
             .unwrap_or_else(|| rt.store.data_dir.join("ebwebview"));
         let _ = std::fs::create_dir_all(&wv_dir);
         builder = builder.data_directory(wv_dir);
+        if rt.software_render.load(Ordering::Relaxed) {
+            builder = builder.additional_browser_args(
+                "--disable-gpu --disable-gpu-compositing --disable-direct-composition",
+            );
+        }
     }
     if let Ok(win) = builder.build() {
         platform::strip_windows_frame_border(&win);
@@ -1124,6 +1132,8 @@ fn app_bootstrap(rt: State<'_, Arc<AppRuntime>>) -> Value {
         "updatedFrom": rt.updated_from,
         "hotkeyStatus": hotkey_status,
         "rapidOcrAvailable": rt.rapid_ocr.is_available(),
+        "softwareRender": rt.software_render.load(Ordering::Relaxed),
+        "runningInTempArchive": rt.running_in_temp_archive,
         "platform": std::env::consts::OS
     })
 }
@@ -1349,6 +1359,41 @@ async fn ocr_run(rt: State<'_, Arc<AppRuntime>>, body: Value) -> Result<Value, S
 fn ocr_snip_start(app: AppHandle, rt: State<'_, Arc<AppRuntime>>) -> Value {
     trigger_snip_ocr(app, rt.inner().clone());
     json!({ "ok": true })
+}
+
+#[tauri::command]
+async fn ocr_install_rapid(app: AppHandle, rt: State<'_, Arc<AppRuntime>>) -> Result<Value, String> {
+    if rt.is_installing_rapid_ocr.swap(true, Ordering::SeqCst) {
+        return Ok(json!({ "ok": false, "error": "正在下载安装 RapidOCR，请稍候..." }));
+    }
+    let proxy = get_proxy_url(&rt.store.load_config());
+    let data_dir = rt.store.data_dir.clone();
+    let app_c = app.clone();
+    let res = rapid_ocr::install_rapid_ocr_windows(&data_dir, &proxy, move |ev| {
+        let _ = app_c.emit("ocr:install-event", ev);
+    })
+    .await;
+    rt.is_installing_rapid_ocr.store(false, Ordering::SeqCst);
+
+    match res {
+        Ok(()) => {
+            let rapid = rt.rapid_ocr.clone();
+            std::thread::spawn(move || {
+                rapid.warmup();
+            });
+            Ok(json!({
+                "ok": true,
+                "rapidOcrAvailable": rt.rapid_ocr.is_available()
+            }))
+        }
+        Err(e) => {
+            let _ = app.emit(
+                "ocr:install-event",
+                json!({ "stage": "error", "error": e }),
+            );
+            Ok(json!({ "ok": false, "error": e }))
+        }
+    }
 }
 
 #[tauri::command]
@@ -1822,7 +1867,8 @@ fn build_main_window_with_fallback(
     data_dir: &std::path::Path,
     w: f64,
     h: f64,
-) -> Result<(tauri::WebviewWindow, Option<std::path::PathBuf>), String> {
+    prefer_software: bool,
+) -> Result<(tauri::WebviewWindow, Option<std::path::PathBuf>, bool), String> {
     #[cfg(target_os = "windows")]
     let candidates: Vec<Option<std::path::PathBuf>> = {
         let mut list = vec![Some(data_dir.join("ebwebview"))];
@@ -1843,40 +1889,64 @@ fn build_main_window_with_fallback(
         vec![None]
     };
 
+    #[cfg(target_os = "windows")]
+    let modes: Vec<bool> = if prefer_software {
+        vec![true]
+    } else {
+        vec![false, true]
+    };
+    #[cfg(not(target_os = "windows"))]
+    let modes: Vec<bool> = vec![prefer_software];
+
     let mut errors: Vec<String> = Vec::new();
-    for cand in candidates {
-        if let Some(existing) = app.get_webview_window("main") {
-            let _ = existing.destroy();
-        }
-        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
-        let mut win_builder =
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("PopTrans")
-                .inner_size(w, h)
-                .min_inner_size(376.0, 420.0)
-                .decorations(false)
-                .transparent(true)
-                .shadow(false)
-                .resizable(true)
-                .center()
-                .visible(false)
-                .disable_drag_drop_handler();
-        #[cfg(target_os = "windows")]
-        if let Some(ref dir) = cand {
-            if let Err(e) = std::fs::create_dir_all(dir) {
-                errors.push(format!("create_dir_all({}): {}", dir.display(), e));
-                continue;
+    for use_software in modes {
+        let mode_label = if use_software { "sw" } else { "gpu" };
+        for cand in &candidates {
+            if let Some(existing) = app.get_webview_window("main") {
+                let _ = existing.destroy();
             }
-            win_builder = win_builder.data_directory(dir.clone());
-        }
-        match win_builder.build() {
-            Ok(win) => return Ok((win, cand)),
-            Err(e) => {
-                let label = cand
-                    .as_ref()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| "<default>".to_string());
-                errors.push(format!("[{}] {}", label, e));
+            #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+            let mut win_builder =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                    .title("PopTrans")
+                    .inner_size(w, h)
+                    .min_inner_size(376.0, 420.0)
+                    .decorations(false)
+                    .transparent(!use_software)
+                    .shadow(false)
+                    .resizable(true)
+                    .center()
+                    .visible(false)
+                    .disable_drag_drop_handler();
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(ref dir) = cand {
+                    if let Err(e) = std::fs::create_dir_all(dir) {
+                        errors.push(format!(
+                            "[{}] create_dir_all({}): {}",
+                            mode_label,
+                            dir.display(),
+                            e
+                        ));
+                        continue;
+                    }
+                    win_builder = win_builder.data_directory(dir.clone());
+                }
+                if use_software {
+                    win_builder = win_builder.additional_browser_args(
+                        "--disable-gpu --disable-gpu-compositing --disable-direct-composition",
+                    );
+                }
+            }
+            match win_builder.build() {
+                Ok(win) => return Ok((win, cand.clone(), use_software)),
+                Err(e) => {
+                    let label = cand
+                        .as_ref()
+                        .map(|p| p.display().to_string())
+                        .unwrap_or_else(|| "<default>".to_string());
+                    errors.push(format!("[{}:{}] {}", mode_label, label, e));
+                }
             }
         }
     }
@@ -1892,6 +1962,7 @@ pub fn run() {
 
     let args: Vec<String> = std::env::args().collect();
     let is_autostart = args.iter().any(|a| a == "--autostart" || a == "--hidden");
+    let prefer_sw_arg = args.iter().any(|a| a == "--software-render");
     let updated_from = args
         .iter()
         .find_map(|a| a.strip_prefix("--updated-from="))
@@ -1909,6 +1980,13 @@ pub fn run() {
         .pointer("/general/alwaysOnTop")
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
+    let prefer_software = prefer_sw_arg
+        || cfg
+            .pointer("/general/softwareRender")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+    let running_in_temp = platform::is_running_in_temp_archive_dir();
+    let proxy_for_setup = get_proxy_url(&cfg);
     let autostart_flag = cfg.pointer("/general/autoStart").and_then(|v| v.as_bool());
     let autostart_init = platform::reconcile_autostart(autostart_flag);
     let target_lang = get_default_target_lang(&cfg);
@@ -1925,6 +2003,8 @@ pub fn run() {
         is_hotkey_busy: AtomicBool::new(false),
         pending_focus_input: AtomicBool::new(false),
         frontend_ready: AtomicBool::new(false),
+        software_render: AtomicBool::new(prefer_software),
+        is_installing_rapid_ocr: AtomicBool::new(false),
         snip_visible: AtomicBool::new(false),
         snip_loaded: AtomicBool::new(false),
         active_translate_req_id: AtomicU64::new(0),
@@ -1945,6 +2025,7 @@ pub fn run() {
         latest_update: Mutex::new(None),
         updated_from,
         is_autostart_launch: is_autostart,
+        running_in_temp_archive: running_in_temp,
         outside_stop: Mutex::new(None),
         cached_screen: Mutex::new(None),
         webview_data_dir: Mutex::new(None),
@@ -1978,6 +2059,7 @@ pub fn run() {
             history_clear,
             ocr_run,
             ocr_snip_start,
+            ocr_install_rapid,
             translate_start,
             translate_cancel,
             translate_prefs,
@@ -2002,10 +2084,10 @@ pub fn run() {
                     "WebView2 runtime not detected before window init",
                 );
                 fatal_dialog_setup.store(true, Ordering::SeqCst);
-                platform::show_fatal_error_dialog(
+                let _ = platform::prompt_and_repair_webview2(
                     "PopTrans 缺少运行环境",
-                    "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
-                    true,
+                    "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即自动下载并安装微软官方 WebView2 运行时（引导器约 1.7 MB，装完将自动重新打开 PopTrans）？",
+                    &proxy_for_setup,
                 );
                 return Err(Box::new(std::io::Error::new(
                     std::io::ErrorKind::NotFound,
@@ -2173,6 +2255,7 @@ pub fn run() {
                 let done_wd = wv_init_done.clone();
                 let rt_wd = rt_setup.clone();
                 let data_dir_wd = rt_setup.store.data_dir.clone();
+                let proxy_wd = proxy_for_setup.clone();
                 std::thread::spawn(move || {
                     for _ in 0..60 {
                         if done_wd.load(Ordering::SeqCst)
@@ -2193,59 +2276,73 @@ pub fn run() {
                                 platform::is_webview2_installed()
                             ),
                         );
-                        platform::show_fatal_error_dialog(
+                        let _ = platform::prompt_and_repair_webview2(
                             "PopTrans 窗口初始化超时",
                             &format!(
-                                "WebView2 界面引擎初始化超过 12 秒无响应，程序已自动保护退出。\n\n常见原因：\n1. Microsoft Edge WebView2 运行时损坏或版本异常\n2. 杀毒软件拦截了 msedgewebview2.exe 子进程\n3. 当前目录权限受限或直接从压缩包内运行\n\n诊断日志已保存至：\n{}\n\n是否立即打开微软官方 WebView2 下载修复页面？",
+                                "WebView2 界面引擎初始化超过 12 秒无响应，程序已自动保护退出。\n\n常见原因：\n1. Microsoft Edge WebView2 运行时损坏或版本异常\n2. 杀毒软件拦截了 msedgewebview2.exe 子进程\n3. 当前目录权限受限或直接从压缩包内运行\n\n诊断日志已保存至：\n{}\n\n是否立即自动安装/修复微软官方 WebView2 运行时并重试？",
                                 log_path.display()
                             ),
-                            true,
+                            &proxy_wd,
                         );
                         std::process::exit(1);
                     }
                 });
             }
 
-            let build_res =
-                build_main_window_with_fallback(app, &rt_setup.store.data_dir, w, h);
+            let build_res = build_main_window_with_fallback(
+                app,
+                &rt_setup.store.data_dir,
+                w,
+                h,
+                prefer_software,
+            );
             #[cfg(target_os = "windows")]
             wv_init_done.store(true, Ordering::SeqCst);
 
-            let (win, chosen_wv_dir) = match build_res {
+            let (win, chosen_wv_dir, used_software) = match build_res {
                 Ok(res) => res,
                 Err(err_msg) => {
                     let log_path =
                         write_startup_error_log(&rt_setup.store.data_dir, &err_msg);
                     fatal_dialog_setup.store(true, Ordering::SeqCst);
-                    if !platform::is_webview2_installed() {
-                        platform::show_fatal_error_dialog(
-                            "PopTrans 缺少运行环境",
-                            "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
-                            true,
-                        );
-                    } else {
-                        platform::show_fatal_error_dialog(
-                            "PopTrans 启动失败",
-                            &format!(
-                                "初始化主窗口失败：{}\n\n错误日志已保存至：\n{}\n\n请尝试安装/修复 Microsoft Edge WebView2 运行时，或将错误日志反馈给开发者。",
-                                err_msg,
-                                log_path.display()
-                            ),
-                            false,
-                        );
-                    }
+                    let _ = platform::prompt_and_repair_webview2(
+                        "PopTrans 启动失败",
+                        &format!(
+                            "初始化主窗口失败（已自动尝试软件渲染降级）：{}\n\n错误日志已保存至：\n{}\n\n是否立即自动安装/修复微软官方 WebView2 运行时并重启？",
+                            err_msg,
+                            log_path.display()
+                        ),
+                        &proxy_for_setup,
+                    );
                     return Err(Box::new(std::io::Error::new(
                         std::io::ErrorKind::Other,
                         err_msg,
                     )));
                 }
             };
+            rt_setup
+                .software_render
+                .store(used_software, Ordering::Relaxed);
+            if used_software && !prefer_software {
+                let _ = write_startup_error_log(
+                    &rt_setup.store.data_dir,
+                    "Fallback to software rendering succeeded; persisting general.softwareRender=true",
+                );
+                rt_setup
+                    .store
+                    .save_config(&json!({ "general": { "softwareRender": true } }));
+            }
             *rt_setup
                 .webview_data_dir
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = chosen_wv_dir;
             {
-                let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+                let bg_color = if used_software {
+                    tauri::window::Color(248, 250, 252, 255)
+                } else {
+                    tauri::window::Color(0, 0, 0, 0)
+                };
+                let _ = win.set_background_color(Some(bg_color));
                 platform::strip_windows_frame_border(&win);
                 let _ = win.set_always_on_top(true);
                 let _ = win.set_skip_taskbar(true);

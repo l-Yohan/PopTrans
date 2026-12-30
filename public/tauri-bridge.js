@@ -34,6 +34,8 @@
     clearHistory: () => invoke('history_clear'),
     runOcr: (payload) => invoke('ocr_run', { body: payload }),
     startSnip: () => invoke('ocr_snip_start'),
+    installRapidOcr: () => invoke('ocr_install_rapid'),
+    onOcrInstallEvent: (cb) => makeEventSub('ocr:install-event', cb),
     startTranslate: (payload) => invoke('translate_start', { body: payload }),
     cancelTranslate: (reqId) => { invoke('translate_cancel', { reqId: Number(reqId) || 0 }).catch(() => {}); },
     onTranslateEvent: (cb) => makeEventSub('translate:event', cb),

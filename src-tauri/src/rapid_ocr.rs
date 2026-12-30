@@ -399,6 +399,183 @@ pub fn format_ocr_boxes(items: &[Value]) -> String {
     out_lines.join("\n").trim().to_string()
 }
 
+pub const RAPID_OCR_WIN_URL: &str =
+    "https://github.com/l-Yohan/PopTrans/releases/download/assets-ocr/rapidocr-ppocrv4-win-x64.zip";
+pub const RAPID_OCR_WIN_SHA256: &str =
+    "5a7b4810a7863c2c7bc97281b70609a052f635413fab7e2084cd9364f1d52d6e";
+
+pub async fn install_rapid_ocr_windows<F>(
+    data_dir: &Path,
+    proxy_url: &str,
+    on_progress: F,
+) -> Result<(), String>
+where
+    F: Fn(Value) + Send + Sync,
+{
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = (data_dir, proxy_url, on_progress);
+        return Err(
+            "macOS 已内置系统原生 Apple Vision 高精度离线 OCR，无需额外下载 RapidOCR".to_string(),
+        );
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        use crate::translators::build_http_client;
+        use futures_util::StreamExt;
+        use sha2::{Digest, Sha256};
+        use tokio::io::AsyncWriteExt;
+
+        let dl_dir = data_dir.join("tmp").join("rapidocr_dl");
+        let _ = std::fs::remove_dir_all(&dl_dir);
+        std::fs::create_dir_all(&dl_dir)
+            .map_err(|e| format!("创建 OCR 下载目录失败: {}", e))?;
+
+        let zip_path = dl_dir.join("rapidocr-ppocrv4-win-x64.zip");
+        on_progress(json!({
+            "stage": "downloading",
+            "percent": 0,
+            "downloadedBytes": 0,
+            "totalBytes": 0
+        }));
+
+        let client = build_http_client(proxy_url, Duration::from_secs(180))?;
+        let resp = client
+            .get(RAPID_OCR_WIN_URL)
+            .header("User-Agent", "PopTrans-OCR-Installer/1.0")
+            .send()
+            .await
+            .map_err(|e| format!("下载 RapidOCR 组件失败: {}", e))?;
+
+        if !resp.status().is_success() {
+            let _ = std::fs::remove_dir_all(&dl_dir);
+            return Err(format!(
+                "下载 RapidOCR 组件失败 (HTTP {})",
+                resp.status().as_u16()
+            ));
+        }
+
+        let total_bytes = resp.content_length().unwrap_or(0);
+        let mut file = tokio::fs::File::create(&zip_path)
+            .await
+            .map_err(|e| format!("写入 OCR 组件包失败: {}", e))?;
+        let mut stream = resp.bytes_stream();
+        let mut hasher = Sha256::new();
+        let mut downloaded = 0u64;
+        let mut last_emit = Instant::now();
+
+        while let Some(chunk) = stream.next().await {
+            let bytes = chunk.map_err(|e| format!("下载中断: {}", e))?;
+            file.write_all(&bytes)
+                .await
+                .map_err(|e| format!("写入 OCR 组件包失败: {}", e))?;
+            hasher.update(&bytes);
+            downloaded += bytes.len() as u64;
+            if last_emit.elapsed() >= Duration::from_millis(120)
+                || (total_bytes > 0 && downloaded >= total_bytes)
+            {
+                last_emit = Instant::now();
+                let percent = if total_bytes > 0 {
+                    ((downloaded as f64 / total_bytes as f64) * 100.0).min(99.0) as u64
+                } else {
+                    0
+                };
+                on_progress(json!({
+                    "stage": "downloading",
+                    "percent": percent,
+                    "downloadedBytes": downloaded,
+                    "totalBytes": total_bytes
+                }));
+            }
+        }
+        file.flush()
+            .await
+            .map_err(|e| format!("保存 OCR 组件包失败: {}", e))?;
+        drop(file);
+
+        if downloaded < 5_000_000 {
+            let _ = std::fs::remove_dir_all(&dl_dir);
+            return Err("下载的 RapidOCR 组件包体积异常，请重试".to_string());
+        }
+        let actual_sha = hex::encode(hasher.finalize());
+        if actual_sha != RAPID_OCR_WIN_SHA256 {
+            let _ = std::fs::remove_dir_all(&dl_dir);
+            return Err("RapidOCR 组件包 SHA-256 校验失败，已取消安装".to_string());
+        }
+
+        on_progress(json!({
+            "stage": "extracting",
+            "percent": 100,
+            "message": "正在解压并部署 PP-OCRv4 模型..."
+        }));
+
+        let stage_dir = dl_dir.join("stage");
+        let esc = |p: &Path| p.to_string_lossy().replace('\'', "''");
+        let ps_extract = format!(
+            "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.IO.Compression.FileSystem; New-Item -ItemType Directory -Path '{stage}' -Force | Out-Null; [System.IO.Compression.ZipFile]::ExtractToDirectory('{zip}', '{stage}')",
+            stage = esc(&stage_dir),
+            zip = esc(&zip_path)
+        );
+        let status = std::process::Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", &ps_extract])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("解压 RapidOCR 组件失败: {}", e))?;
+        if !status.success() {
+            let _ = std::fs::remove_dir_all(&dl_dir);
+            return Err("解压 RapidOCR 组件失败".to_string());
+        }
+
+        let extracted_root = if stage_dir.join("RapidOCR-json.exe").is_file() {
+            stage_dir.clone()
+        } else if stage_dir.join("rapidocr").join("RapidOCR-json.exe").is_file() {
+            stage_dir.join("rapidocr")
+        } else {
+            let _ = std::fs::remove_dir_all(&dl_dir);
+            return Err("RapidOCR 组件包结构异常，未找到 RapidOCR-json.exe".to_string());
+        };
+
+        let target_dir = data_dir.join("rapidocr");
+        let _ = std::fs::remove_dir_all(&target_dir);
+        if std::fs::rename(&extracted_root, &target_dir).is_err() {
+            copy_dir_recursive_local(&extracted_root, &target_dir)
+                .map_err(|e| format!("复制 RapidOCR 文件失败: {}", e))?;
+        }
+        let _ = std::fs::remove_dir_all(&dl_dir);
+
+        let models = target_dir.join("models");
+        if !target_dir.join("RapidOCR-json.exe").is_file()
+            || !models.join("ch_PP-OCRv4_det_infer.onnx").is_file()
+            || !models.join("rec_ch_PP-OCRv4_infer.onnx").is_file()
+            || !models.join("dict_chinese.txt").is_file()
+        {
+            return Err("RapidOCR 安装后文件不完整，请重试".to_string());
+        }
+
+        on_progress(json!({
+            "stage": "done",
+            "percent": 100
+        }));
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn copy_dir_recursive_local(src: &Path, dst: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dst)?;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let target = dst.join(entry.file_name());
+        if entry.file_type()?.is_dir() {
+            copy_dir_recursive_local(&entry.path(), &target)?;
+        } else {
+            std::fs::copy(entry.path(), target)?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

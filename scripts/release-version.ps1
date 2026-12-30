@@ -82,7 +82,7 @@ if (Test-Path $IndexPath) {
 $ReadmePath = Join-Path $RootDir 'README.md'
 if (Test-Path $ReadmePath) {
   $ReadmeRaw = Get-Content $ReadmePath -Raw -Encoding UTF8
-  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'PopTrans-v\d+\.\d+\.\d+-win-x64\.zip', "PopTrans-v$Version-win-x64.zip")
+  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'PopTrans-v\d+\.\d+\.\d+(-win-x64(?:-auto-webview2|-ocr)?\.zip|-macos-(?:aarch64|x64)\.dmg)', "PopTrans-v$Version`$1")
   [System.IO.File]::WriteAllText($ReadmePath, $ReadmeRaw, $Utf8NoBom)
 }
 
@@ -110,12 +110,16 @@ Write-Host "[3/6] Building Rust + Tauri 2 Windows portable package..."
 & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RootDir 'scripts\build-tauri.ps1')
 if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
 
-$StageDir = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64"
-if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
-$ZipPath = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64.zip"
-if (-not (Test-Path $ZipPath)) { throw "Missing release zip: $ZipPath" }
+$ZipBase = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64.zip"
+$ZipAutoWv2 = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-auto-webview2.zip"
+$ZipOcr = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-ocr.zip"
+foreach ($zp in @($ZipBase, $ZipAutoWv2, $ZipOcr)) {
+  if (-not (Test-Path $zp)) { throw "Missing release zip: $zp" }
+}
 
-$ZipSize = "$([math]::Round((Get-Item $ZipPath).Length / 1MB, 2)) MB"
+$SizeBase = "$([math]::Round((Get-Item $ZipBase).Length / 1MB, 2)) MB"
+$SizeAutoWv2 = "$([math]::Round((Get-Item $ZipAutoWv2).Length / 1MB, 2)) MB"
+$SizeOcr = "$([math]::Round((Get-Item $ZipOcr).Length / 1MB, 2)) MB"
 
 Write-Host "[4/6] Security check (ensuring zero private data in git index)..."
 git add -A
@@ -137,16 +141,18 @@ $ReleaseNotes = @"
 
 | 平台 | 产物 | 体积 | 说明 |
 | --- | --- | --- | --- |
-| **Windows x64** | ``PopTrans-$Tag-win-x64.zip`` | **~$ZipSize** | 单文件绿色便携版，复用系统 WebView2 + 原生 WinRT OCR（解压双击即用） |
+| **Windows 绿色版** | ``PopTrans-$Tag-win-x64.zip`` | **~$SizeBase** | 极简绿色便携，复用系统 WebView2 + 原生 OCR；缺环境时自动联网安装/修复 |
+| **Windows 引导版** | ``PopTrans-$Tag-win-x64-auto-webview2.zip`` | **~$SizeAutoWv2** | 内置微软官方 WebView2 引导器（~1.7 MB），缺环境直接本地拉起安装 |
+| **Windows 增强 OCR 版** | ``PopTrans-$Tag-win-x64-ocr.zip`` | **~$SizeOcr** | 内置 WebView2 引导器 + PP-OCRv4 高精度离线 OCR 模型，解压即用 |
 | **macOS** | ``PopTrans-$Tag-macos-aarch64.dmg`` / ``PopTrans-$Tag-macos-x64.dmg`` | ~4 MB | 推送 tag 后由 GitHub Actions 自动构建 Apple Silicon / Intel ``.dmg`` |
 
-> **说明**：自 v3.2.2 起不再区分 ``lite`` / ``full`` 包，统一提供 Windows 与 macOS 默认安装包；现有配置与历史自动保留在 ``data/`` 中，如需高精度 PP-OCRv4 可按需放入 ``data/rapidocr/``。
+> **系统要求**：Windows 10 / 11 (64 位) 或 macOS 10.15+。不内置动辄百兆的固定版 WebView2 运行时；自动更新默认匹配绿色版 ``PopTrans-$Tag-win-x64.zip``，且保留 ``data/`` 配置与历史。
 
 ### 本版更新内容
 $($EntryLines -join "`n")
 "@
 
-& $GhExe release create $Tag $ZipPath --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
+& $GhExe release create $Tag $ZipBase $ZipAutoWv2 $ZipOcr --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
 
-Write-Host "Release $Tag published! ($ZipSize)"
+Write-Host "Release $Tag published! (Base: $SizeBase | Auto-WV2: $SizeAutoWv2 | OCR: $SizeOcr)"

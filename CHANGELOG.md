@@ -2,6 +2,10 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.2.3] - 2026-12-30
+
+- 新增 WebView2 自动检查与一键下载/内置引导器静默安装修复（安装完成自动重启 PopTrans）；新增 GPU/透明合成异常自动降级为兼容软件渲染模式及设置页手动开关；新增应用内按需一键下载 PP-OCRv4 高精度离线 OCR（~20 MB，带进度与 SHA-256 校验）；新增压缩包临时目录运行温和提示；同步提供 3 个 Windows 便携包（标准绿色版 / 内置 WebView2 引导版 / 内置 WebView2 引导器+PP-OCRv4 增强 OCR 版）及 macOS 双架构 DMG
+
 ## [v3.2.2] - 2026-12-30
 
 - 修复部分 Windows 环境下双击启动无响应、无托盘图标且进程残留的问题（前置 WebView2 检测与托盘注册、新增 12s 初始化超时看门狗与错误引导、优化冷启动首帧呈现与前台聚焦防误隐藏）；精简发布资产为默认 Windows 与 macOS 安装包，移除旧版 lite/full 兼容包

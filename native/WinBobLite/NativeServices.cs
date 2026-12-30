@@ -126,22 +126,25 @@ namespace WinBobLite
         [StructLayout(LayoutKind.Sequential)]
         public struct HARDWAREINPUT { public uint uMsg; public ushort wParamL, wParamH; }
 
-        public static void ApplyRoundedWindow(Form form, int radiusPx)
+        public static void ApplyRoundedWindow(Form form, int cssRadiusPx = 8)
         {
             if (form == null || form.IsDisposed || !form.IsHandleCreated) return;
             try
             {
-                // Win11 DWM smooth rounded corners + drop shadow
+                // Win11 DWM smooth hardware-antialiased rounded corners + native drop shadow (8px)
                 int pref = 2; // DWMWCP_ROUND
                 int hr = DwmSetWindowAttribute(form.Handle, 33, ref pref, sizeof(int));
                 if (hr == 0) return;
             }
             catch { }
 
-            // Win10 fallback clean rounded region
+            // Win10 fallback: DPI-scaled crisp 8px rounded region (matches Win11 & CSS without clipping Logo)
             try
             {
-                IntPtr rgn = CreateRoundRectRgn(0, 0, form.Width + 1, form.Height + 1, radiusPx * 2, radiusPx * 2);
+                double dpi = 96.0;
+                try { using (var g = form.CreateGraphics()) dpi = g.DpiX; } catch { }
+                int r = Math.Max(6, (int)Math.Round(cssRadiusPx * (dpi / 96.0)));
+                IntPtr rgn = CreateRoundRectRgn(0, 0, form.Width + 1, form.Height + 1, r * 2, r * 2);
                 SetWindowRgn(form.Handle, rgn, true);
             }
             catch { }

@@ -60,6 +60,47 @@ namespace WinBobLite
             { "wide", new Size(624, 648) }
         };
 
+        protected override CreateParams CreateParams
+        {
+            get
+            {
+                CreateParams cp = base.CreateParams;
+                // Win10 borderless window native drop shadow (Win11 uses DWM rounded shadow)
+                if (Environment.OSVersion.Version.Build < 22000)
+                {
+                    cp.ClassStyle |= 0x00020000; // CS_DROPSHADOW
+                }
+                return cp;
+            }
+        }
+
+        static Color ResolveThemeBackColor(string themeStyle)
+        {
+            switch ((themeStyle ?? "").Trim().ToLowerInvariant())
+            {
+                case "warm-paper": return ColorTranslator.FromHtml("#F6F3EC");
+                case "macos-native": return ColorTranslator.FromHtml("#F2F2F7");
+                case "linear-graphite": return ColorTranslator.FromHtml("#121316");
+                case "sage-mist": return ColorTranslator.FromHtml("#EDF3EE");
+                case "espresso-dark": return ColorTranslator.FromHtml("#1A1715");
+                case "nord-slate": return ColorTranslator.FromHtml("#222834");
+                case "swiss-editorial": return ColorTranslator.FromHtml("#F4F4F2");
+                case "lavender-mist": return ColorTranslator.FromHtml("#F2F1F8");
+                case "porcelain-blue": return ColorTranslator.FromHtml("#EEF3F7");
+                case "oled-pitch": return ColorTranslator.FromHtml("#000000");
+                case "tokyo-dusk": return ColorTranslator.FromHtml("#1A1B26");
+                case "pure-white": return ColorTranslator.FromHtml("#FFFFFF");
+                case "liquid-glass": return ColorTranslator.FromHtml("#F5F7FA");
+                case "sakura": return ColorTranslator.FromHtml("#FFF2F4");
+                case "glacier": return ColorTranslator.FromHtml("#ECFAF7");
+                case "obsidian": return ColorTranslator.FromHtml("#101626");
+                case "cyber": return ColorTranslator.FromHtml("#1C0E2E");
+                case "aurora":
+                default:
+                    return ColorTranslator.FromHtml("#F0F5FF");
+            }
+        }
+
         public MainForm(uint wakeMsg, bool isAutoStart = false, string updatedFrom = "")
         {
             _wakeMsg = wakeMsg;
@@ -78,7 +119,7 @@ namespace WinBobLite
             MinimumSize = new Size(376, 420);
             TopMost = true;
             ShowInTaskbar = false;
-            BackColor = Color.FromArgb(240, 245, 255);
+            BackColor = ResolveThemeBackColor(JsonUtil.GetStr(gen, "themeStyle", "aurora"));
             Opacity = 0;
 
             string iconPng = Path.Combine(ConfigStore.AppDir, "assets", "icon.png");
@@ -104,7 +145,7 @@ namespace WinBobLite
             _updateTimer.Tick += (s, e) => RunUpdateCheckAsync(true);
             _updateTimer.Start();
 
-            SizeChanged += (s, e) => NativeServices.ApplyRoundedWindow(this, 16);
+            SizeChanged += (s, e) => NativeServices.ApplyRoundedWindow(this, 8);
             Deactivate += (s, e) =>
             {
                 if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - _lastShownAt < 180) return;
@@ -122,7 +163,7 @@ namespace WinBobLite
             CreateTray();
             Load += async (s, e) =>
             {
-                NativeServices.ApplyRoundedWindow(this, 16);
+                NativeServices.ApplyRoundedWindow(this, 8);
                 NativeServices.WarmupOcrAsync();
                 RegisterGlobalHotkeys();
                 ThreadPool.QueueUserWorkItem(_ =>
@@ -404,7 +445,7 @@ namespace WinBobLite
             {
                 Opacity = 0;
                 Show();
-                NativeServices.ApplyRoundedWindow(this, 16);
+                NativeServices.ApplyRoundedWindow(this, 8);
             }
 
             if (translateText != null)
@@ -735,10 +776,15 @@ namespace WinBobLite
                         Invoke((Action)(() => { RegisterGlobalHotkeys(); RebuildTrayMenu(); }));
                     }
                     var gen = JsonUtil.GetDict(payload, "general");
+                    if (gen.ContainsKey("themeStyle"))
+                    {
+                        Color bg = ResolveThemeBackColor(JsonUtil.GetStr(gen, "themeStyle", "aurora"));
+                        Invoke((Action)(() => { if (!IsDisposed) BackColor = bg; }));
+                    }
                     if (gen.ContainsKey("windowSize"))
                     {
                         Size sz = GetConfiguredSize(gen);
-                        Invoke((Action)(() => { Size = sz; NativeServices.ApplyRoundedWindow(this, 16); }));
+                        Invoke((Action)(() => { Size = sz; NativeServices.ApplyRoundedWindow(this, 8); }));
                     }
                     if (gen.ContainsKey("alwaysOnTop"))
                     {

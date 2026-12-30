@@ -13,6 +13,11 @@
       --font-mono: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
       /* Theme 1: aurora (液态极光 · 浅色水晶) */
+      --shell-bg-solid: #f0f5ff;
+      --window-border: rgba(15, 23, 42, 0.12);
+      --header-bg: transparent;
+      --strip-bg: var(--glass-strip-bg);
+      --card-head-bg: transparent;
       --shell-bg:
         radial-gradient(circle at 16% 12%, rgba(96, 165, 250, 0.42) 0%, transparent 48%),
         radial-gradient(circle at 86% 18%, rgba(45, 212, 191, 0.36) 0%, transparent 46%),
@@ -78,6 +83,8 @@
 
     /* Theme 2: sakura (落日樱霞 · 粉金水滴) */
     [data-theme-style="sakura"] {
+      --shell-bg-solid: #fff2f4;
+      --window-border: rgba(15, 23, 42, 0.12);
       --shell-bg:
         radial-gradient(circle at 18% 14%, rgba(251, 113, 133, 0.44) 0%, transparent 50%),
         radial-gradient(circle at 84% 20%, rgba(251, 191, 36, 0.36) 0%, transparent 48%),
@@ -92,6 +99,8 @@
 
     /* Theme 3: glacier (翡翠冰川 · 青绿水滴) */
     [data-theme-style="glacier"] {
+      --shell-bg-solid: #ecfaf7;
+      --window-border: rgba(15, 23, 42, 0.12);
       --shell-bg:
         radial-gradient(circle at 18% 14%, rgba(16, 185, 129, 0.38) 0%, transparent 50%),
         radial-gradient(circle at 84% 20%, rgba(34, 211, 238, 0.38) 0%, transparent 48%),
@@ -106,6 +115,8 @@
 
     /* Theme 4: obsidian (暗夜黑曜 · 深色极光琉璃) */
     [data-theme-style="obsidian"] {
+      --shell-bg-solid: #101626;
+      --window-border: rgba(255, 255, 255, 0.14);
       --shell-bg:
         radial-gradient(circle at 18% 14%, rgba(59, 130, 246, 0.36) 0%, transparent 52%),
         radial-gradient(circle at 84% 22%, rgba(20, 184, 166, 0.30) 0%, transparent 48%),
@@ -161,6 +172,8 @@
 
     /* Theme 5: cyber (赛博霓虹 · 暗紫流体水滴) */
     [data-theme-style="cyber"] {
+      --shell-bg-solid: #1c0e2e;
+      --window-border: rgba(244, 114, 182, 0.24);
       --shell-bg:
         radial-gradient(circle at 18% 14%, rgba(236, 72, 153, 0.40) 0%, transparent 52%),
         radial-gradient(circle at 84% 22%, rgba(6, 182, 212, 0.36) 0%, transparent 48%),
@@ -216,6 +229,8 @@
 
     /* Theme 6: liquid-glass (液态玻璃 · 无阴影真实玻璃折射边框 · 内区纯白不透) */
     [data-theme-style="liquid-glass"] {
+      --shell-bg-solid: #f5f7fa;
+      --window-border: rgba(15, 23, 42, 0.12);
       --shell-bg:
         linear-gradient(155deg, rgba(255, 255, 255, 0.32) 0%, rgba(255, 255, 255, 0.14) 52%, rgba(255, 255, 255, 0.24) 100%);
       --glass-drawer-bg: #fafbfc;
@@ -359,6 +374,8 @@
 
     /* Theme 7: pure-white (纯白极简 · 清晰分区边界 · 极简黑白线条) */
     [data-theme-style="pure-white"] {
+      --shell-bg-solid: #ffffff;
+      --window-border: #cbd5e1;
       --shell-bg: #ffffff;
       --glass-drawer-bg: #f5f6f8;
       --glass-popover-bg: #ffffff;
@@ -411,7 +428,8 @@
       padding: 0;
     }
     [data-theme-style="pure-white"] body.is-webview2 .translator-window {
-      border-radius: 14px;
+      border-radius: 8px;
+      border: 1px solid #cbd5e1;
       box-shadow: none;
     }
     [data-theme-style="pure-white"] .translator-window::before,
@@ -527,6 +545,664 @@
       background: #f4f4f5;
     }
 
+    /* =========================================================
+       11 Modern Restrained Desktop Utility Themes (v2.4.0)
+       ========================================================= */
+    [data-theme-style="warm-paper"] {
+      --shell-bg-solid: #F6F3EC;
+      --shell-bg: #F6F3EC;
+      --header-bg: #EFEAE0;
+      --strip-bg: #EFEAE0;
+      --card-head-bg: #FAF6EE;
+      --glass-drawer-bg: #F6F3EC;
+      --glass-popover-bg: #FFFDF9;
+      --glass-card-bg: #FFFDF9;
+      --glass-card-hover: #FFFDF9;
+      --glass-strip-bg: #EFEAE0;
+      --window-border: #D5CBB8;
+      --glass-border-subtle: #E4DDD0;
+      --glass-border-strong: #D5CBB8;
+      --surface-subtle: #EAE3D6;
+      --surface-hover: #E2D9C9;
+      --input-bg: #FFFFFF;
+      --pill-bg: #FFFDF9;
+      --pill-hover: #FAF6EE;
+      --text-strong: #1C1917;
+      --text-primary: #292524;
+      --text-secondary: #6B655E;
+      --text-muted: #9C948A;
+      --accent: #C96442;
+      --accent-soft: rgba(201, 100, 66, 0.12);
+      --accent-text: #B25232;
+      --accent-grad: linear-gradient(145deg, #D97757, #B85130);
+      --ai-bg: #FCF6F0;
+      --ai-head-bg: #F7ECE2;
+      --ai-border: #ECDAC8;
+      --badge-green-bg: rgba(46, 125, 91, 0.12);
+      --badge-green-text: #236B4C;
+      --badge-amber-bg: rgba(180, 120, 40, 0.14);
+      --badge-amber-text: #8C5712;
+      --badge-purple-bg: rgba(201, 100, 66, 0.12);
+      --badge-purple-text: #B25232;
+      --badge-red-bg: rgba(190, 56, 48, 0.12);
+      --badge-red-text: #A82E27;
+      --divider: #E4DDD0;
+      --scrollbar-thumb: rgba(41, 37, 36, 0.18);
+      --kbd-bg: #FFFDF9;
+      --kbd-border: #DBD1C0;
+      --live-pulse-color: #2E7D5B;
+    }
+
+    [data-theme-style="macos-native"] {
+      --shell-bg-solid: #F2F2F7;
+      --shell-bg: #F2F2F7;
+      --header-bg: #FBFBFD;
+      --strip-bg: #F7F7FA;
+      --card-head-bg: #FAFAFC;
+      --glass-drawer-bg: #F2F2F7;
+      --glass-popover-bg: #FFFFFF;
+      --glass-card-bg: #FFFFFF;
+      --glass-card-hover: #FFFFFF;
+      --glass-strip-bg: #F7F7FA;
+      --window-border: rgba(0, 0, 0, 0.14);
+      --glass-border-subtle: rgba(0, 0, 0, 0.085);
+      --glass-border-strong: rgba(0, 0, 0, 0.14);
+      --surface-subtle: rgba(0, 0, 0, 0.055);
+      --surface-hover: rgba(0, 0, 0, 0.09);
+      --input-bg: #FFFFFF;
+      --pill-bg: #FFFFFF;
+      --pill-hover: #F5F5F7;
+      --text-strong: #1D1D1F;
+      --text-primary: #1D1D1F;
+      --text-secondary: #6E6E73;
+      --text-muted: #8E8E93;
+      --accent: #007AFF;
+      --accent-soft: rgba(0, 122, 255, 0.11);
+      --accent-text: #0062CC;
+      --accent-grad: linear-gradient(145deg, #2D9CFF, #007AFF);
+      --ai-bg: #F5F9FF;
+      --ai-head-bg: #EDF4FF;
+      --ai-border: rgba(0, 122, 255, 0.22);
+      --badge-green-bg: rgba(52, 199, 89, 0.14);
+      --badge-green-text: #1B7F37;
+      --badge-amber-bg: rgba(255, 149, 0, 0.14);
+      --badge-amber-text: #A05A00;
+      --badge-purple-bg: rgba(0, 122, 255, 0.11);
+      --badge-purple-text: #0062CC;
+      --badge-red-bg: rgba(255, 59, 48, 0.12);
+      --badge-red-text: #C92A2A;
+      --divider: rgba(0, 0, 0, 0.085);
+      --scrollbar-thumb: rgba(0, 0, 0, 0.18);
+      --kbd-bg: #FFFFFF;
+      --kbd-border: rgba(0, 0, 0, 0.13);
+      --live-pulse-color: #34C759;
+    }
+
+    [data-theme-style="linear-graphite"] {
+      --shell-bg-solid: #121316;
+      --shell-bg: #121316;
+      --header-bg: #16171B;
+      --strip-bg: #16171B;
+      --card-head-bg: #1E2026;
+      --glass-drawer-bg: #121316;
+      --glass-popover-bg: #1E2026;
+      --glass-card-bg: #1A1C21;
+      --glass-card-hover: #1E2026;
+      --glass-strip-bg: #16171B;
+      --window-border: rgba(255, 255, 255, 0.14);
+      --glass-border-subtle: rgba(255, 255, 255, 0.085);
+      --glass-border-strong: rgba(255, 255, 255, 0.15);
+      --surface-subtle: rgba(255, 255, 255, 0.065);
+      --surface-hover: rgba(255, 255, 255, 0.12);
+      --input-bg: #14161A;
+      --pill-bg: #1A1C21;
+      --pill-hover: #24272F;
+      --text-strong: #F4F5F8;
+      --text-primary: #E4E6EC;
+      --text-secondary: #9499A6;
+      --text-muted: #666C7A;
+      --accent: #7C8CFF;
+      --accent-soft: rgba(124, 140, 255, 0.15);
+      --accent-text: #A5B0FF;
+      --accent-grad: linear-gradient(145deg, #5E6AD2, #7C8CFF);
+      --ai-bg: linear-gradient(155deg, rgba(124, 140, 255, 0.12), rgba(26, 28, 33, 0.96));
+      --ai-head-bg: rgba(124, 140, 255, 0.08);
+      --ai-border: rgba(124, 140, 255, 0.28);
+      --badge-green-bg: rgba(52, 211, 153, 0.15);
+      --badge-green-text: #6EE7B7;
+      --badge-amber-bg: rgba(251, 191, 36, 0.15);
+      --badge-amber-text: #FCD34D;
+      --badge-purple-bg: rgba(124, 140, 255, 0.15);
+      --badge-purple-text: #A5B0FF;
+      --badge-red-bg: rgba(248, 113, 113, 0.16);
+      --badge-red-text: #FCA5A5;
+      --divider: rgba(255, 255, 255, 0.085);
+      --scrollbar-thumb: rgba(255, 255, 255, 0.18);
+      --kbd-bg: #1E2026;
+      --kbd-border: rgba(255, 255, 255, 0.13);
+      --live-pulse-color: #34D399;
+    }
+
+    [data-theme-style="sage-mist"] {
+      --shell-bg-solid: #EDF3EE;
+      --shell-bg: #EDF3EE;
+      --header-bg: #F5F9F6;
+      --strip-bg: #F5F9F6;
+      --card-head-bg: #F4F9F5;
+      --glass-drawer-bg: #EDF3EE;
+      --glass-popover-bg: #FCFDFC;
+      --glass-card-bg: #FCFDFC;
+      --glass-card-hover: #FCFDFC;
+      --glass-strip-bg: #F5F9F6;
+      --window-border: #C0D3C5;
+      --glass-border-subtle: #D5E2D8;
+      --glass-border-strong: #C0D3C5;
+      --surface-subtle: #E3ECE5;
+      --surface-hover: #D6E4DA;
+      --input-bg: #FFFFFF;
+      --pill-bg: #FCFDFC;
+      --pill-hover: #EFF5F0;
+      --text-strong: #16261E;
+      --text-primary: #22352B;
+      --text-secondary: #566B5F;
+      --text-muted: #869A8E;
+      --accent: #2E7D5B;
+      --accent-soft: rgba(46, 125, 91, 0.12);
+      --accent-text: #236348;
+      --accent-grad: linear-gradient(145deg, #3D9970, #236348);
+      --ai-bg: #F1F8F4;
+      --ai-head-bg: #E6F3EB;
+      --ai-border: #C3DFCE;
+      --badge-green-bg: rgba(46, 125, 91, 0.13);
+      --badge-green-text: #1F6246;
+      --badge-amber-bg: rgba(180, 126, 36, 0.13);
+      --badge-amber-text: #8A5E10;
+      --badge-purple-bg: rgba(46, 125, 91, 0.12);
+      --badge-purple-text: #236348;
+      --badge-red-bg: rgba(185, 65, 60, 0.11);
+      --badge-red-text: #A23430;
+      --divider: #D5E2D8;
+      --scrollbar-thumb: rgba(34, 53, 43, 0.18);
+      --kbd-bg: #FCFDFC;
+      --kbd-border: #CBDACD;
+      --live-pulse-color: #2E7D5B;
+    }
+
+    [data-theme-style="espresso-dark"] {
+      --shell-bg-solid: #1A1715;
+      --shell-bg: #1A1715;
+      --header-bg: #201C19;
+      --strip-bg: #201C19;
+      --card-head-bg: #2A2520;
+      --glass-drawer-bg: #1A1715;
+      --glass-popover-bg: #2A2520;
+      --glass-card-bg: #25211D;
+      --glass-card-hover: #2A2520;
+      --glass-strip-bg: #201C19;
+      --window-border: #4A4038;
+      --glass-border-subtle: #38312B;
+      --glass-border-strong: #4A4038;
+      --surface-subtle: rgba(245, 239, 230, 0.07);
+      --surface-hover: rgba(245, 239, 230, 0.13);
+      --input-bg: #1D1916;
+      --pill-bg: #25211D;
+      --pill-hover: #312B26;
+      --text-strong: #F5EFE6;
+      --text-primary: #E7DFD3;
+      --text-secondary: #A99D8F;
+      --text-muted: #786D61;
+      --accent: #D99B52;
+      --accent-soft: rgba(217, 155, 82, 0.16);
+      --accent-text: #EAB676;
+      --accent-grad: linear-gradient(145deg, #D99B52, #A86F32);
+      --ai-bg: linear-gradient(155deg, rgba(217, 155, 82, 0.12), #25211D);
+      --ai-head-bg: rgba(217, 155, 82, 0.09);
+      --ai-border: rgba(217, 155, 82, 0.30);
+      --badge-green-bg: rgba(116, 182, 130, 0.16);
+      --badge-green-text: #92D09E;
+      --badge-amber-bg: rgba(217, 155, 82, 0.17);
+      --badge-amber-text: #F0C48B;
+      --badge-purple-bg: rgba(217, 155, 82, 0.16);
+      --badge-purple-text: #EAB676;
+      --badge-red-bg: rgba(224, 114, 96, 0.17);
+      --badge-red-text: #F2A396;
+      --divider: #38312B;
+      --scrollbar-thumb: rgba(245, 239, 230, 0.18);
+      --kbd-bg: #2A2520;
+      --kbd-border: #443B34;
+      --live-pulse-color: #8AC997;
+    }
+
+    [data-theme-style="nord-slate"] {
+      --shell-bg-solid: #222834;
+      --shell-bg: #222834;
+      --header-bg: #262D3B;
+      --strip-bg: #262D3B;
+      --card-head-bg: #313A4B;
+      --glass-drawer-bg: #222834;
+      --glass-popover-bg: #313A4B;
+      --glass-card-bg: #2C3444;
+      --glass-card-hover: #313A4B;
+      --glass-strip-bg: #262D3B;
+      --window-border: #4B5770;
+      --glass-border-subtle: #3B4559;
+      --glass-border-strong: #4B5770;
+      --surface-subtle: rgba(236, 239, 244, 0.075);
+      --surface-hover: rgba(236, 239, 244, 0.13);
+      --input-bg: #202632;
+      --pill-bg: #2C3444;
+      --pill-hover: #364053;
+      --text-strong: #ECEFF4;
+      --text-primary: #E2E8F0;
+      --text-secondary: #9AA7BC;
+      --text-muted: #6E7C94;
+      --accent: #81B8E6;
+      --accent-soft: rgba(129, 184, 230, 0.16);
+      --accent-text: #9FCCF0;
+      --accent-grad: linear-gradient(145deg, #5E97C9, #81B8E6);
+      --ai-bg: linear-gradient(155deg, rgba(129, 184, 230, 0.12), #2C3444);
+      --ai-head-bg: rgba(129, 184, 230, 0.08);
+      --ai-border: rgba(129, 184, 230, 0.28);
+      --badge-green-bg: rgba(163, 190, 140, 0.18);
+      --badge-green-text: #B8D2A3;
+      --badge-amber-bg: rgba(235, 203, 139, 0.18);
+      --badge-amber-text: #F0D6A0;
+      --badge-purple-bg: rgba(129, 184, 230, 0.16);
+      --badge-purple-text: #9FCCF0;
+      --badge-red-bg: rgba(191, 97, 106, 0.22);
+      --badge-red-text: #E39DA4;
+      --divider: #3B4559;
+      --scrollbar-thumb: rgba(236, 239, 244, 0.18);
+      --kbd-bg: #313A4B;
+      --kbd-border: #465269;
+      --live-pulse-color: #A3BE8C;
+    }
+
+    [data-theme-style="swiss-editorial"] {
+      --shell-bg-solid: #F4F4F2;
+      --shell-bg: #F4F4F2;
+      --header-bg: #FFFFFF;
+      --strip-bg: #FFFFFF;
+      --card-head-bg: #FAFAFA;
+      --glass-drawer-bg: #F4F4F2;
+      --glass-popover-bg: #FFFFFF;
+      --glass-card-bg: #FFFFFF;
+      --glass-card-hover: #FFFFFF;
+      --glass-strip-bg: #FFFFFF;
+      --window-border: #C8C8C3;
+      --glass-border-subtle: #E2E2DF;
+      --glass-border-strong: #C8C8C3;
+      --surface-subtle: #EFEFEC;
+      --surface-hover: #E5E5E0;
+      --input-bg: #FFFFFF;
+      --pill-bg: #FFFFFF;
+      --pill-hover: #F4F4F2;
+      --text-strong: #111111;
+      --text-primary: #1E1E1E;
+      --text-secondary: #61615E;
+      --text-muted: #969691;
+      --accent: #E03E2D;
+      --accent-soft: rgba(224, 62, 45, 0.11);
+      --accent-text: #C73020;
+      --accent-grad: #111111;
+      --ai-bg: #FFF9F8;
+      --ai-head-bg: #FDF0EE;
+      --ai-border: #F3CEC9;
+      --badge-green-bg: rgba(26, 127, 75, 0.11);
+      --badge-green-text: #1A6B40;
+      --badge-amber-bg: rgba(186, 118, 22, 0.13);
+      --badge-amber-text: #945B0E;
+      --badge-purple-bg: rgba(224, 62, 45, 0.11);
+      --badge-purple-text: #C73020;
+      --badge-red-bg: rgba(224, 62, 45, 0.12);
+      --badge-red-text: #C73020;
+      --divider: #E2E2DF;
+      --scrollbar-thumb: rgba(17, 17, 17, 0.18);
+      --kbd-bg: #FFFFFF;
+      --kbd-border: #CBCBC5;
+      --live-pulse-color: #E03E2D;
+    }
+
+    [data-theme-style="lavender-mist"] {
+      --shell-bg-solid: #F2F1F8;
+      --shell-bg: #F2F1F8;
+      --header-bg: #F9F8FC;
+      --strip-bg: #F9F8FC;
+      --card-head-bg: #F6F5FB;
+      --glass-drawer-bg: #F2F1F8;
+      --glass-popover-bg: #FDFCFF;
+      --glass-card-bg: #FDFCFF;
+      --glass-card-hover: #FDFCFF;
+      --glass-strip-bg: #F9F8FC;
+      --window-border: #CECAE2;
+      --glass-border-subtle: #E1DFEE;
+      --glass-border-strong: #CECAE2;
+      --surface-subtle: #EAE8F4;
+      --surface-hover: #DFDCF0;
+      --input-bg: #FFFFFF;
+      --pill-bg: #FDFCFF;
+      --pill-hover: #F4F2FB;
+      --text-strong: #1D1A2F;
+      --text-primary: #2A2640;
+      --text-secondary: #666180;
+      --text-muted: #9893B0;
+      --accent: #6D5CE7;
+      --accent-soft: rgba(109, 92, 231, 0.12);
+      --accent-text: #5946D6;
+      --accent-grad: linear-gradient(145deg, #7C6DF0, #5B49D6);
+      --ai-bg: #F7F5FF;
+      --ai-head-bg: #EFEBFF;
+      --ai-border: #D8D1FA;
+      --badge-green-bg: rgba(45, 138, 102, 0.12);
+      --badge-green-text: #216E50;
+      --badge-amber-bg: rgba(185, 125, 38, 0.13);
+      --badge-amber-text: #8F5C13;
+      --badge-purple-bg: rgba(109, 92, 231, 0.12);
+      --badge-purple-text: #5946D6;
+      --badge-red-bg: rgba(196, 68, 78, 0.12);
+      --badge-red-text: #AD313B;
+      --divider: #E1DFEE;
+      --scrollbar-thumb: rgba(42, 38, 64, 0.18);
+      --kbd-bg: #FDFCFF;
+      --kbd-border: #D3CFE6;
+      --live-pulse-color: #6D5CE7;
+    }
+
+    [data-theme-style="porcelain-blue"] {
+      --shell-bg-solid: #EEF3F7;
+      --shell-bg: #EEF3F7;
+      --header-bg: #F6F9FC;
+      --strip-bg: #F6F9FC;
+      --card-head-bg: #F4F8FB;
+      --glass-drawer-bg: #EEF3F7;
+      --glass-popover-bg: #FFFFFF;
+      --glass-card-bg: #FFFFFF;
+      --glass-card-hover: #FFFFFF;
+      --glass-strip-bg: #F6F9FC;
+      --window-border: #BFCFDE;
+      --glass-border-subtle: #D6E1EB;
+      --glass-border-strong: #BFCFDE;
+      --surface-subtle: #E4EDF5;
+      --surface-hover: #D7E4F0;
+      --input-bg: #FFFFFF;
+      --pill-bg: #FFFFFF;
+      --pill-hover: #F2F6FA;
+      --text-strong: #132230;
+      --text-primary: #1F3244;
+      --text-secondary: #556A7E;
+      --text-muted: #889CAE;
+      --accent: #2B5F8F;
+      --accent-soft: rgba(43, 95, 143, 0.12);
+      --accent-text: #204E78;
+      --accent-grad: linear-gradient(145deg, #3973A8, #224D75);
+      --ai-bg: #F3F8FC;
+      --ai-head-bg: #E9F2FA;
+      --ai-border: #C7DBEE;
+      --badge-green-bg: rgba(40, 128, 96, 0.12);
+      --badge-green-text: #1E6A4E;
+      --badge-amber-bg: rgba(176, 122, 42, 0.13);
+      --badge-amber-text: #865915;
+      --badge-purple-bg: rgba(43, 95, 143, 0.12);
+      --badge-purple-text: #204E78;
+      --badge-red-bg: rgba(186, 66, 66, 0.12);
+      --badge-red-text: #A23232;
+      --divider: #D6E1EB;
+      --scrollbar-thumb: rgba(31, 50, 68, 0.18);
+      --kbd-bg: #FFFFFF;
+      --kbd-border: #C4D3E1;
+      --live-pulse-color: #2B5F8F;
+    }
+
+    [data-theme-style="oled-pitch"] {
+      --shell-bg-solid: #000000;
+      --shell-bg: #000000;
+      --header-bg: #070707;
+      --strip-bg: #070707;
+      --card-head-bg: #121212;
+      --glass-drawer-bg: #000000;
+      --glass-popover-bg: #121212;
+      --glass-card-bg: #0C0C0C;
+      --glass-card-hover: #121212;
+      --glass-strip-bg: #070707;
+      --window-border: #323232;
+      --glass-border-subtle: #222222;
+      --glass-border-strong: #323232;
+      --surface-subtle: #181818;
+      --surface-hover: #242424;
+      --input-bg: #080808;
+      --pill-bg: #0C0C0C;
+      --pill-hover: #1A1A1A;
+      --text-strong: #FAFAFA;
+      --text-primary: #E5E5E5;
+      --text-secondary: #8E8E8E;
+      --text-muted: #5C5C5C;
+      --accent: #EAEAEA;
+      --accent-soft: rgba(255, 255, 255, 0.12);
+      --accent-text: #FFFFFF;
+      --accent-grad: #FFFFFF;
+      --ai-bg: #101010;
+      --ai-head-bg: #161616;
+      --ai-border: #2E2E2E;
+      --badge-green-bg: rgba(52, 211, 153, 0.15);
+      --badge-green-text: #6EE7B7;
+      --badge-amber-bg: rgba(251, 191, 36, 0.14);
+      --badge-amber-text: #FCD34D;
+      --badge-purple-bg: rgba(255, 255, 255, 0.12);
+      --badge-purple-text: #FFFFFF;
+      --badge-red-bg: rgba(248, 113, 113, 0.16);
+      --badge-red-text: #FCA5A5;
+      --divider: #222222;
+      --scrollbar-thumb: rgba(255, 255, 255, 0.22);
+      --kbd-bg: #141414;
+      --kbd-border: #333333;
+      --live-pulse-color: #EAEAEA;
+    }
+    [data-theme-style="oled-pitch"] .brand-logo,
+    [data-theme-style="oled-pitch"] .engine-icon.ai,
+    [data-theme-style="oled-pitch"] .translate-cta {
+      color: #0A0A0A;
+      border-color: transparent;
+    }
+    [data-theme-style="oled-pitch"] .switch input:checked + .slider::before {
+      background: #0A0A0A;
+    }
+
+    [data-theme-style="tokyo-dusk"] {
+      --shell-bg-solid: #1A1B26;
+      --shell-bg: #1A1B26;
+      --header-bg: #1E202E;
+      --strip-bg: #1E202E;
+      --card-head-bg: #282C40;
+      --glass-drawer-bg: #1A1B26;
+      --glass-popover-bg: #282C40;
+      --glass-card-bg: #232637;
+      --glass-card-hover: #282C40;
+      --glass-strip-bg: #1E202E;
+      --window-border: #454C6D;
+      --glass-border-subtle: #343952;
+      --glass-border-strong: #454C6D;
+      --surface-subtle: rgba(228, 232, 247, 0.075);
+      --surface-hover: rgba(228, 232, 247, 0.13);
+      --input-bg: #191B27;
+      --pill-bg: #232637;
+      --pill-hover: #2E3247;
+      --text-strong: #EEF1FC;
+      --text-primary: #DFE4F6;
+      --text-secondary: #969FC2;
+      --text-muted: #666E8F;
+      --accent: #B294F6;
+      --accent-soft: rgba(178, 148, 246, 0.16);
+      --accent-text: #C7B0FA;
+      --accent-grad: linear-gradient(145deg, #8A75E8, #B294F6);
+      --ai-bg: linear-gradient(155deg, rgba(178, 148, 246, 0.13), #232637);
+      --ai-head-bg: rgba(178, 148, 246, 0.08);
+      --ai-border: rgba(178, 148, 246, 0.28);
+      --badge-green-bg: rgba(158, 206, 106, 0.18);
+      --badge-green-text: #B8DE8D;
+      --badge-amber-bg: rgba(224, 175, 104, 0.18);
+      --badge-amber-text: #ECC892;
+      --badge-purple-bg: rgba(178, 148, 246, 0.16);
+      --badge-purple-text: #C7B0FA;
+      --badge-red-bg: rgba(247, 118, 142, 0.19);
+      --badge-red-text: #F9A2B3;
+      --divider: #343952;
+      --scrollbar-thumb: rgba(228, 232, 247, 0.18);
+      --kbd-bg: #282C40;
+      --kbd-border: #404666;
+      --live-pulse-color: #9ECE6A;
+    }
+
+    /* Shared crisp structural styling for all 11 modern themes */
+    [data-theme-kind="modern"] .desktop-stage { padding: 4px; }
+    [data-theme-kind="modern"] .translator-window {
+      border-radius: 16px;
+      border: 1px solid var(--window-border);
+      box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.28);
+    }
+    [data-theme-kind="modern"] body.is-webview2 .desktop-stage { padding: 0; }
+    [data-theme-kind="modern"] body.is-webview2 .translator-window {
+      border-radius: 8px;
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .translator-window::before,
+    [data-theme-kind="modern"] .translator-window::after { display: none; }
+    [data-theme-kind="modern"] .win-titlebar {
+      background: var(--header-bg);
+      border-bottom: 1px solid var(--divider);
+    }
+    [data-theme-kind="modern"] .brand-logo { box-shadow: none; }
+    [data-theme-kind="modern"] .live-pulse {
+      background: var(--live-pulse-color, #10b981);
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .mode-strip {
+      background: var(--strip-bg);
+      border-bottom: 1px solid var(--divider);
+    }
+    [data-theme-kind="modern"] .source-dock {
+      background: var(--header-bg);
+      border-bottom: 1px solid var(--divider);
+      padding: 9px 11px 8px;
+    }
+    [data-theme-kind="modern"] .source-card {
+      background: var(--input-bg);
+      border: 1px solid var(--glass-border-strong);
+      border-radius: 12px;
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .source-card:focus-within {
+      background: var(--input-bg);
+      border-color: var(--accent);
+      box-shadow: 0 0 0 2.5px var(--accent-soft);
+    }
+    [data-theme-kind="modern"] .results-scroll,
+    [data-theme-kind="modern"] .tab-pane,
+    [data-theme-kind="modern"] .history-scroll {
+      background: var(--shell-bg);
+    }
+    [data-theme-kind="modern"] .results-scroll {
+      padding: 9px 11px 11px;
+      gap: 8px;
+    }
+    [data-theme-kind="modern"] .engine-card {
+      background: var(--glass-card-bg);
+      border: 1px solid var(--glass-border-subtle);
+      border-radius: 12px;
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .engine-card:hover {
+      background: var(--glass-card-hover);
+      border-color: var(--glass-border-strong);
+    }
+    [data-theme-kind="modern"] .engine-card.ai-card {
+      background: var(--ai-bg);
+      border-color: var(--ai-border);
+    }
+    [data-theme-kind="modern"] .engine-header {
+      background: var(--card-head-bg);
+      border-bottom: 1px solid var(--divider);
+      margin-bottom: 8px;
+    }
+    [data-theme-kind="modern"] .engine-card.ai-card .engine-header {
+      background: var(--ai-head-bg);
+      border-bottom-color: var(--ai-border);
+    }
+    [data-theme-kind="modern"] .engine-card.collapsed .engine-header {
+      border-bottom: none;
+      margin-bottom: 0;
+    }
+    [data-theme-kind="modern"] .icon-btn.active {
+      background: var(--accent-soft);
+      border-color: transparent;
+      color: var(--accent-text);
+    }
+    [data-theme-kind="modern"] .glass-select-trigger,
+    [data-theme-kind="modern"] .pill-btn,
+    [data-theme-kind="modern"] .sort-toggle-btn,
+    [data-theme-kind="modern"] .cfg-toggle-btn {
+      box-shadow: none;
+      border-color: var(--glass-border-subtle);
+    }
+    [data-theme-kind="modern"] .auto-indicator {
+      border-color: transparent;
+    }
+    [data-theme-kind="modern"] .style-pills {
+      background: var(--surface-subtle);
+      border-color: var(--glass-border-subtle);
+    }
+    [data-theme-kind="modern"] .style-chip.active {
+      background: var(--glass-card-bg);
+      border-color: var(--glass-border-subtle);
+      color: var(--accent-text);
+    }
+    [data-theme-kind="modern"] .win-footer {
+      background: var(--header-bg);
+      border-top: 1px solid var(--divider);
+    }
+    [data-theme-kind="modern"] .drawer-header {
+      background: var(--header-bg);
+      border-bottom: 1px solid var(--divider);
+    }
+    [data-theme-kind="modern"] .drawer-tabs {
+      background: var(--strip-bg);
+      border-bottom: 1px solid var(--divider);
+    }
+    [data-theme-kind="modern"] .drawer-tab.active {
+      background: var(--glass-card-bg);
+      border-color: var(--glass-border-subtle);
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .plugin-config-card,
+    [data-theme-kind="modern"] .shortcut-card,
+    [data-theme-kind="modern"] .guide-card,
+    [data-theme-kind="modern"] .history-item {
+      background: var(--glass-card-bg);
+      border: 1px solid var(--glass-border-subtle);
+      box-shadow: none;
+    }
+    [data-theme-kind="modern"] .plugin-form {
+      background: var(--card-head-bg);
+    }
+    [data-theme-kind="modern"] .glass-select-menu {
+      background: var(--glass-popover-bg);
+      border-color: var(--glass-border-strong);
+    }
+    [data-theme-kind="modern"] .update-banner {
+      background: var(--glass-card-bg);
+      border-color: var(--accent);
+    }
+    [data-theme-kind="modern"] .translate-cta {
+      background: var(--accent);
+      border-color: transparent;
+    }
+    [data-theme-kind="modern"] .switch input:checked + .slider {
+      background: var(--accent);
+      border-color: transparent;
+    }
+    [data-theme-kind="modern"] body.is-web {
+      background: var(--shell-bg-solid);
+    }
+
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
       height: 100%;
@@ -543,8 +1219,14 @@
     body.is-web {
       background: var(--shell-bg);
     }
+    body.is-webview2 { background: var(--shell-bg-solid, #f0f5ff); }
     body.is-webview2 .desktop-stage { padding: 0; }
-    body.is-webview2 .translator-window { border-radius: 14px; box-shadow: var(--droplet-inner-shadow); }
+    body.is-webview2 .translator-window {
+      border-radius: 8px;
+      border: 1px solid var(--window-border, rgba(15, 23, 42, 0.14));
+      box-shadow: none;
+    }
+    body.is-webview2 .translator-window::before { display: none; }
 
     .desktop-stage {
       width: 100%;
@@ -610,7 +1292,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 8px 11px 7px;
+      padding: 9px 12px 8px;
       border-bottom: 1px solid var(--divider);
       flex-shrink: 0;
       -webkit-app-region: drag;
@@ -897,6 +1579,103 @@
     .theme-meta { padding: 6.5px 8.5px; display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; font-weight: 650; }
     .theme-sub { font-size: 10px; font-weight: 500; color: var(--text-secondary); }
 
+    .theme-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--text-secondary);
+      padding: 2px 2px 0;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .theme-mini-win {
+      width: 78%;
+      height: 40px;
+      border-radius: 7px;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+      border: 1px solid rgba(128, 128, 128, 0.25);
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+    }
+    .theme-mini-head {
+      height: 11px;
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      padding: 0 5px;
+      border-bottom: 1px solid rgba(128, 128, 128, 0.18);
+    }
+    .theme-mini-dot { width: 4px; height: 4px; border-radius: 50%; }
+    .theme-mini-body {
+      flex: 1;
+      padding: 4px 5px;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .theme-mini-card {
+      flex: 1;
+      border-radius: 3.5px;
+      border: 1px solid rgba(128, 128, 128, 0.18);
+      display: flex;
+      align-items: center;
+      padding: 0 4px;
+    }
+    .theme-mini-line { height: 3px; border-radius: 99px; width: 62%; opacity: 0.75; }
+
+    .char-count-tag {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-muted);
+      padding: 0 3px;
+      display: none;
+    }
+    .char-count-tag.show { display: inline-block; }
+
+    .empty-state-card {
+      margin: auto 0;
+      padding: 20px 16px;
+      border-radius: 14px;
+      border: 1px dashed var(--glass-border-subtle);
+      background: var(--glass-card-bg);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 10px;
+      color: var(--text-secondary);
+      font-size: 11.5px;
+    }
+    .empty-state-title {
+      font-size: 12.5px;
+      font-weight: 680;
+      color: var(--text-primary);
+    }
+    .empty-state-keys {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 7px 10px;
+      font-size: 11px;
+    }
+    .empty-state-btn {
+      margin-top: 2px;
+      border: 1px solid var(--glass-border-subtle);
+      background: var(--pill-bg);
+      color: var(--accent-text);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 620;
+      padding: 5px 12px;
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .empty-state-btn:hover { background: var(--accent-soft); border-color: var(--accent); }
+
+    .mini-btn.copied { color: var(--badge-green-text) !important; }
+    .plugin-meta.clickable-meta { cursor: pointer; }
+
     /* Plugin Config */
     .plugin-config-card { border-radius: 14px; background: var(--glass-card-bg); border: 1px solid var(--glass-border-subtle); box-shadow: var(--card-shadow); }
     .plugin-config-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 10px; }
@@ -1032,14 +1811,11 @@
           <button class="icon-btn" id="historyBtn" title="历史记录">
             <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>
           </button>
-          <button class="icon-btn" id="themeNavBtn" title="7 套主图背景与窗口尺寸">
+          <button class="icon-btn" id="themeNavBtn" title="18 套精选主题与窗口尺寸">
             <span>主题</span>
           </button>
-          <button class="icon-btn" id="shortcutsNavBtn" title="全局快捷键设置">
-            <span>热键</span>
-          </button>
-          <button class="icon-btn" id="pluginsBtn" title="12 个 Bob 插件 & AppKey">
-            <span>插件</span>
+          <button class="icon-btn" id="settingsBtn" title="设置中心（翻译插件 / AppKey / 热键 / 更新）">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
             <span class="update-dot" id="pluginsUpdateDot"></span>
           </button>
           <button class="icon-btn danger desktop-only" id="hideWinBtn" title="隐藏到系统托盘 (Esc)">
@@ -1119,6 +1895,7 @@
           <div class="source-footer">
             <div class="source-tools">
               <span class="detected-tag" id="detectedLangTag">就绪</span>
+              <span class="char-count-tag" id="charCountTag"></span>
               <button class="mini-btn" id="speakSourceBtn" title="朗读原文">
                 <svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
               </button>
@@ -1167,7 +1944,7 @@
         <div class="drawer-header">
           <div class="drawer-title" style="display:flex; align-items:center; gap:6px;">
             <span>WinBob 设置中心</span>
-            <span class="brand-badge" id="appVersionBadge">v2.3.3</span>
+            <span class="brand-badge" id="appVersionBadge">v2.4.0</span>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <button class="cfg-toggle-btn" id="reloadPluginsBtn" title="重新扫描外部自定义插件目录">刷新插件</button>
@@ -1279,14 +2056,32 @@
     // =========================================================
     // Static Metadata & State
     // =========================================================
+    const MODERN_THEME_IDS = new Set([
+      'warm-paper', 'macos-native', 'linear-graphite', 'sage-mist', 'espresso-dark',
+      'nord-slate', 'swiss-editorial', 'lavender-mist', 'porcelain-blue', 'oled-pitch', 'tokyo-dusk'
+    ]);
+
     const THEME_STYLES = [
-      { id: 'liquid-glass', name: '液态玻璃', sub: '纯净无色水滴外框 · 内区纯白', swatchBg: 'linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 50%, #f9fafb 100%)', darkMini: false, liquidMini: true },
-      { id: 'pure-white', name: '纯白极简', sub: '纯净白底 · 极简黑白线条', swatchBg: '#f4f4f5', darkMini: false, pureMini: true },
-      { id: 'aurora', name: '液态极光', sub: '高透水晶 · 蓝紫流彩', swatchBg: 'linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #2dd4bf 100%)', darkMini: false },
-      { id: 'sakura', name: '落日樱霞', sub: '暖粉水滴 · 晚霞琉璃', swatchBg: 'linear-gradient(135deg, #fb7185 0%, #f472b6 50%, #fbbf24 100%)', darkMini: false },
-      { id: 'glacier', name: '翡翠冰川', sub: '青绿通透 · 碧波微光', swatchBg: 'linear-gradient(135deg, #10b981 0%, #22d3ee 50%, #60a5fa 100%)', darkMini: false },
-      { id: 'obsidian', name: '暗夜黑曜', sub: '深色护眼 · 极光黑曜', swatchBg: 'linear-gradient(135deg, #0f172a 0%, #312e81 55%, #0e7490 100%)', darkMini: true },
-      { id: 'cyber', name: '赛博霓虹', sub: '暗紫电光 · 霓虹水滴', swatchBg: 'linear-gradient(135deg, #3b0764 0%, #db2777 52%, #06b6d4 100%)', darkMini: true }
+      // 11 Modern themes (recommended)
+      { id: 'warm-paper', group: 'modern', name: '暖纸书卷', sub: '杂志纸感 · 低眩光浅色', shell: '#F6F3EC', head: '#EFEAE0', card: '#FFFDF9', accent: '#C96442', text: '#292524' },
+      { id: 'macos-native', group: 'modern', name: '原生白瓷', sub: 'macOS Bob · 纯净浅色', shell: '#F2F2F7', head: '#FBFBFD', card: '#FFFFFF', accent: '#007AFF', text: '#1D1D1F' },
+      { id: 'linear-graphite', group: 'modern', name: '线性暗墨', sub: 'Linear / Raycast · 深色', shell: '#121316', head: '#16171B', card: '#1A1C21', accent: '#7C8CFF', text: '#E4E6EC' },
+      { id: 'sage-mist', group: 'modern', name: '松林护眼', sub: '莫兰迪豆沙绿 · 浅色', shell: '#EDF3EE', head: '#F5F9F6', card: '#FCFDFC', accent: '#2E7D5B', text: '#22352B' },
+      { id: 'espresso-dark', group: 'modern', name: '拿铁摩卡', sub: '深夜暖棕 · 低蓝光', shell: '#1A1715', head: '#201C19', card: '#25211D', accent: '#D99B52', text: '#E7DFD3' },
+      { id: 'nord-slate', group: 'modern', name: '北欧蓝灰', sub: 'Nord / Zed · 冷静深色', shell: '#222834', head: '#262D3B', card: '#2C3444', accent: '#81B8E6', text: '#E2E8F0' },
+      { id: 'swiss-editorial', group: 'modern', name: '瑞士报刊', sub: '包豪斯黑白红 · 高对比', shell: '#F4F4F2', head: '#FFFFFF', card: '#FFFFFF', accent: '#E03E2D', text: '#111111' },
+      { id: 'lavender-mist', group: 'modern', name: '雾感灰紫', sub: '柔雾紫灰 · 轻盈浅色', shell: '#F2F1F8', head: '#F9F8FC', card: '#FDFCFF', accent: '#6D5CE7', text: '#2A2640' },
+      { id: 'porcelain-blue', group: 'modern', name: '青花素瓷', sub: '东方冷白 · 靛蓝釉色', shell: '#EEF3F7', head: '#F6F9FC', card: '#FFFFFF', accent: '#2B5F8F', text: '#1F3244' },
+      { id: 'oled-pitch', group: 'modern', name: '极黑 OLED', sub: '纯黑极简 · 黑白单色', shell: '#000000', head: '#070707', card: '#0C0C0C', accent: '#EAEAEA', text: '#FAFAFA' },
+      { id: 'tokyo-dusk', group: 'modern', name: '东京暮色', sub: 'Tokyo Night · 柔紫夜色', shell: '#1A1B26', head: '#1E202E', card: '#232637', accent: '#B294F6', text: '#DFE4F6' },
+      // 7 Classic themes
+      { id: 'liquid-glass', group: 'classic', name: '液态玻璃', sub: '纯净无色水滴外框 · 内区纯白', swatchBg: 'linear-gradient(135deg, #f3f4f6 0%, #e5e7eb 50%, #f9fafb 100%)', darkMini: false, liquidMini: true },
+      { id: 'pure-white', group: 'classic', name: '纯白极简', sub: '纯净白底 · 极简黑白线条', swatchBg: '#f4f4f5', darkMini: false, pureMini: true },
+      { id: 'aurora', group: 'classic', name: '液态极光', sub: '高透水晶 · 蓝紫流彩', swatchBg: 'linear-gradient(135deg, #60a5fa 0%, #a78bfa 50%, #2dd4bf 100%)', darkMini: false },
+      { id: 'sakura', group: 'classic', name: '落日樱霞', sub: '暖粉水滴 · 晚霞琉璃', swatchBg: 'linear-gradient(135deg, #fb7185 0%, #f472b6 50%, #fbbf24 100%)', darkMini: false },
+      { id: 'glacier', group: 'classic', name: '翡翠冰川', sub: '青绿通透 · 碧波微光', swatchBg: 'linear-gradient(135deg, #10b981 0%, #22d3ee 50%, #60a5fa 100%)', darkMini: false },
+      { id: 'obsidian', group: 'classic', name: '暗夜黑曜', sub: '深色护眼 · 极光黑曜', swatchBg: 'linear-gradient(135deg, #0f172a 0%, #312e81 55%, #0e7490 100%)', darkMini: true },
+      { id: 'cyber', group: 'classic', name: '赛博霓虹', sub: '暗紫电光 · 霓虹水滴', swatchBg: 'linear-gradient(135deg, #3b0764 0%, #db2777 52%, #06b6d4 100%)', darkMini: true }
     ];
 
     const SHORTCUT_ITEMS = [
@@ -1322,7 +2117,7 @@
     let appConfig = null;
     let appHistory = [];
     let defaultShortcuts = {};
-    let appVersion = '2.3.3';
+    let appVersion = '2.4.0';
     let appReleasesUrl = 'https://github.com/l-Yohan/WinBob/releases';
     let customPluginDir = '';
     let currentSettingsTab = 'plugins';
@@ -1400,9 +2195,54 @@
       else showToast(label);
     }
 
+    const SVG_COPY = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
+    const SVG_CHECK = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>';
+
+    function flashCopyButton(btn) {
+      if (!btn) return;
+      if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
+      btn.innerHTML = SVG_CHECK;
+      btn.classList.add('copied');
+      clearTimeout(btn._copyTimer);
+      btn._copyTimer = setTimeout(() => {
+        btn.innerHTML = btn.dataset.origHtml || SVG_COPY;
+        btn.classList.remove('copied');
+      }, 1200);
+    }
+
+    function updateCharCount() {
+      const el = document.getElementById('charCountTag');
+      if (!el) return;
+      const len = sourceInput.value.trim().length;
+      if (len > 0) {
+        el.textContent = `${len} 字`;
+        el.classList.add('show');
+      } else {
+        el.textContent = '';
+        el.classList.remove('show');
+      }
+    }
+
+    function renderEmptyState() {
+      const sc = getShortcuts();
+      const fmt = (c) => String(c || '').split('+').map(k => `<kbd>${escapeHtml(k)}</kbd>`).join('+');
+      resultsContainer.innerHTML = `
+        <div class="empty-state-card">
+          <div class="empty-state-title">输入、粘贴或使用全局热键开始翻译</div>
+          <div class="empty-state-keys">
+            <span>${fmt(sc.selectionTranslate || 'Alt+1')} 划词</span>
+            <span>${fmt(sc.ocrModal || 'Alt+2')} 截图 OCR</span>
+            <span>${fmt(sc.focusInput || 'Alt+A')} 唤出</span>
+          </div>
+          <button type="button" class="empty-state-btn" onclick="openSettingsDrawer('plugins')">配置翻译引擎 / AppKey</button>
+        </div>
+      `;
+    }
+
     function applyAppearance() {
       const styleId = appConfig?.general?.themeStyle || 'liquid-glass';
       document.documentElement.setAttribute('data-theme-style', styleId);
+      document.documentElement.setAttribute('data-theme-kind', MODERN_THEME_IDS.has(styleId) ? 'modern' : 'classic');
       document.body.dataset.webLiquid = styleId === 'liquid-glass' ? '1' : '0';
 
       const sz = appConfig?.general?.windowSize || 'compact';
@@ -1681,6 +2521,7 @@
     function autoGrowTextarea() {
       sourceInput.style.height = '54px';
       sourceInput.style.height = Math.min(118, Math.max(54, sourceInput.scrollHeight)) + 'px';
+      updateCharCount();
     }
 
     function scheduleAutoTranslate(immediate = false) {
@@ -1830,8 +2671,8 @@
       const copyBtn = document.createElement('button');
       copyBtn.type = 'button';
       copyBtn.className = 'mini-btn'; copyBtn.title = '复制';
-      copyBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>';
-      copyBtn.onclick = () => copyText(textToCopy);
+      copyBtn.innerHTML = SVG_COPY;
+      copyBtn.onclick = () => { copyText(textToCopy); flashCopyButton(copyBtn); };
 
       const toggleBtn = document.createElement('button');
       toggleBtn.type = 'button';
@@ -1977,7 +2818,7 @@
           setBusyState(false);
           detectedLangTag.textContent = '就绪';
           activeEngineCount.textContent = '输入即自动翻译';
-          resultsContainer.innerHTML = '';
+          renderEmptyState();
           notifyRevealFrame(token);
         } else if (action.type === 'sync-frame') {
           notifyRevealFrame(token);
@@ -2008,7 +2849,7 @@
           setBusyState(false);
           detectedLangTag.textContent = '就绪';
           activeEngineCount.textContent = '输入即自动翻译';
-          resultsContainer.innerHTML = '';
+          renderEmptyState();
           sourceInput.focus();
           if (action.message) showToast(action.message);
           notifyRevealFrame(token);
@@ -2025,7 +2866,7 @@
             setBusyState(false);
             detectedLangTag.textContent = '就绪';
             activeEngineCount.textContent = '输入即自动翻译';
-            resultsContainer.innerHTML = '';
+            renderEmptyState();
             notifyRevealFrame(token);
             return;
           }
@@ -2137,7 +2978,7 @@
         setBusyState(false);
         detectedLangTag.textContent = '就绪';
         activeEngineCount.textContent = '输入即自动翻译';
-        resultsContainer.innerHTML = '';
+        renderEmptyState();
         return;
       }
 
@@ -2254,7 +3095,33 @@
       const autoCheckUpd = appConfig?.general?.autoCheckUpdate !== false;
       const delay = Number(appConfig?.general?.autoTranslateDelay) || 300;
 
-      const themeCards = THEME_STYLES.map(t => `
+      const renderThemeCard = (t) => {
+        if (t.group === 'modern') {
+          return `
+        <div class="theme-preview-card ${curStyle === t.id ? 'active' : ''}" data-pick-theme="${t.id}">
+          <div class="theme-swatch" style="background:${t.shell}; border-bottom:1px solid rgba(128,128,128,0.14);">
+            <div class="theme-mini-win" style="background:${t.shell};">
+              <div class="theme-mini-head" style="background:${t.head};">
+                <span class="theme-mini-dot" style="background:${t.accent};"></span>
+                <span class="theme-mini-dot" style="background:${t.text}; opacity:0.35;"></span>
+              </div>
+              <div class="theme-mini-body">
+                <div class="theme-mini-card" style="background:${t.card};">
+                  <span class="theme-mini-line" style="background:${t.text};"></span>
+                </div>
+                <div class="theme-mini-card" style="background:${t.card};">
+                  <span class="theme-mini-line" style="background:${t.accent}; width:42%;"></span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="theme-meta">
+            <div><div>${escapeHtml(t.name)}</div><div class="theme-sub">${escapeHtml(t.sub)}</div></div>
+            <span class="theme-check" style="color:var(--accent-text); font-weight:700;">${curStyle === t.id ? '✓' : ''}</span>
+          </div>
+        </div>`;
+        }
+        return `
         <div class="theme-preview-card ${curStyle === t.id ? 'active' : ''}" data-pick-theme="${t.id}">
           <div class="theme-swatch" style="background:${t.swatchBg};">
             <div class="swatch-glass-mini ${t.darkMini ? 'dark-mini' : ''}" style="${t.liquidMini ? 'background:linear-gradient(145deg,rgba(255,255,255,0.72),rgba(255,255,255,0.22)); border:1.5px solid rgba(255,255,255,0.96); box-shadow:0 4px 12px rgba(0,0,0,0.12), inset 0 1.5px 2px rgba(255,255,255,0.98);' : (t.pureMini ? 'background:#ffffff; border:1px solid #d4d4d8; box-shadow:0 2px 6px rgba(0,0,0,0.05);' : '')}"></div>
@@ -2263,15 +3130,17 @@
             <div><div>${escapeHtml(t.name)}</div><div class="theme-sub">${escapeHtml(t.sub)}</div></div>
             <span class="theme-check" style="color:var(--accent-text); font-weight:700;">${curStyle === t.id ? '✓' : ''}</span>
           </div>
-        </div>
-      `).join('');
+        </div>`;
+      };
+
+      const modernCards = THEME_STYLES.filter(t => t.group === 'modern').map(renderThemeCard).join('');
+      const classicCards = THEME_STYLES.filter(t => t.group === 'classic').map(renderThemeCard).join('');
 
       container.innerHTML = `
-        <div class="guide-card" style="padding:8px 10px;">
-          <h4>7 套主图背景效果（含纯白极简与液态玻璃）</h4>
-          <p style="font-size:10.5px; color:var(--text-secondary);">点击卡片毫秒级切换主图背景与液态玻璃折射配色，自动记住。</p>
-        </div>
-        <div class="theme-grid">${themeCards}</div>
+        <div class="theme-section-title"><span>精选现代主题（11 套 · 推荐）</span></div>
+        <div class="theme-grid">${modernCards}</div>
+        <div class="theme-section-title" style="margin-top:4px;"><span>经典液态玻璃（7 套）</span></div>
+        <div class="theme-grid">${classicCards}</div>
         <div class="shortcut-card">
           <div class="shortcut-info"><h4>窗口尺寸</h4><p>推荐紧凑模式，小巧跟手</p></div>
           <div style="display:flex; gap:4px;">
@@ -2312,6 +3181,7 @@
             c.querySelector('.theme-check').textContent = on ? '✓' : '';
           });
           document.documentElement.setAttribute('data-theme-style', id);
+          document.documentElement.setAttribute('data-theme-kind', MODERN_THEME_IDS.has(id) ? 'modern' : 'classic');
           document.body.dataset.webLiquid = id === 'liquid-glass' ? '1' : '0';
           saveConfigPatch({ general: { themeStyle: id } });
         });
@@ -2380,6 +3250,7 @@
       const container = document.getElementById('pane-plugins');
       const proxyVal = appConfig?.general?.proxyUrl || '';
       reorderAppPluginsInMemory(getEffectivePluginOrder());
+      const enabledTotal = appPlugins.filter(p => appConfig?.plugins?.[p.id]?.enabled).length;
       let html = `
         <div class="plugin-config-card">
           <div class="plugin-config-top" style="flex-direction:column; align-items:stretch; gap:6px;">
@@ -2393,8 +3264,8 @@
             </div>
           </div>
         </div>
-        <div class="guide-card" style="padding:7px 10px; font-size:10.5px; color:var(--text-secondary);">
-          支持拖拽卡片或点击 <strong>↑ ↓</strong> 调整翻译结果展示顺序，译文结果页也可直接拖拽排序。
+        <div class="guide-card" id="pluginSummaryBar" style="padding:7px 10px; font-size:10.5px; color:var(--text-secondary);">
+          已启用 <strong id="enabledPluginsCounter">${enabledTotal}</strong> / ${appPlugins.length} 个引擎 · 点击卡片可展开配置 AppKey，拖拽或点 <strong>↑ ↓</strong> 调整顺序。
         </div>
       `;
 
@@ -2407,7 +3278,7 @@
         html += `
           <div class="plugin-config-card" data-card-plugin="${p.id}">
             <div class="plugin-config-top">
-              <div class="plugin-meta">
+              <div class="plugin-meta ${hasFields ? 'clickable-meta' : ''}" ${hasFields ? `data-expand-meta="${p.id}"` : ''}>
                 <span class="drag-grip" title="按住拖拽排序">
                   <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><circle cx="9" cy="6" r="1.8"/><circle cx="15" cy="6" r="1.8"/><circle cx="9" cy="12" r="1.8"/><circle cx="15" cy="12" r="1.8"/><circle cx="9" cy="18" r="1.8"/><circle cx="15" cy="18" r="1.8"/></svg>
                 </span>
@@ -2508,10 +3379,26 @@
         });
       });
 
+      container.querySelectorAll('[data-expand-meta]').forEach(meta => {
+        meta.addEventListener('click', (e) => {
+          if (e.target.closest('.drag-grip, button, input, label')) return;
+          const card = container.querySelector(`[data-card-plugin="${meta.dataset.expandMeta}"]`);
+          if (!card) return;
+          card.classList.toggle('expanded');
+          if (card.classList.contains('expanded')) card.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+      });
+
+      const refreshEnabledCounter = () => {
+        const el = container.querySelector('#enabledPluginsCounter');
+        if (el) el.textContent = appPlugins.filter(p => appConfig?.plugins?.[p.id]?.enabled).length;
+      };
+
       container.querySelectorAll('[data-toggle-plugin]').forEach(cb => {
         cb.addEventListener('change', async () => {
           const pid = cb.dataset.togglePlugin;
           await saveConfigPatch({ plugins: { [pid]: { enabled: cb.checked } } });
+          refreshEnabledCounter();
           if (cb.checked && appPlugins.find(x => x.id === pid)?.requiresKey) {
             const card = container.querySelector(`[data-card-plugin="${pid}"]`);
             if (card) { card.classList.add('expanded'); card.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }
@@ -2556,6 +3443,7 @@
             const keyReady = isPluginKeyConfigured(plugin, savedCfg);
             const cb = container.querySelector(`[data-toggle-plugin="${pid}"]`);
             if (cb) cb.checked = true;
+            refreshEnabledCounter();
             const ks = container.querySelector(`[data-key-status="${pid}"]`);
             if (ks) {
               ks.className = `engine-tag ${keyReady ? 'fast' : 'err'}`;
@@ -2829,7 +3717,10 @@
       if (tabBuilt.shortcuts) syncShortcutButtons();
       document.querySelectorAll('.drawer-panel').forEach(d => d.classList.remove('open'));
       translatorWindow.classList.remove('drawer-active');
-      ['pluginsBtn', 'themeNavBtn', 'shortcutsNavBtn', 'historyBtn'].forEach(id => document.getElementById(id).classList.remove('active'));
+      ['settingsBtn', 'themeNavBtn', 'historyBtn'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('active');
+      });
     }
 
     window.openSettingsDrawer = function(tab = 'plugins', expandPluginId = '') {
@@ -2839,25 +3730,20 @@
       document.getElementById('pluginsDrawer').classList.add('open');
       translatorWindow.classList.add('drawer-active');
       if (tab === 'themes') document.getElementById('themeNavBtn').classList.add('active');
-      else if (tab === 'shortcuts') document.getElementById('shortcutsNavBtn').classList.add('active');
-      else document.getElementById('pluginsBtn').classList.add('active');
+      else document.getElementById('settingsBtn').classList.add('active');
     };
 
     document.querySelectorAll('[data-settings-tab]').forEach(tabBtn => {
       tabBtn.addEventListener('click', () => { recordingShortcutKey = null; switchSettingsTab(tabBtn.dataset.settingsTab); });
     });
 
-    document.getElementById('pluginsBtn').addEventListener('click', () => {
-      const isOpen = document.getElementById('pluginsDrawer').classList.contains('open') && currentSettingsTab === 'plugins';
+    document.getElementById('settingsBtn').addEventListener('click', () => {
+      const isOpen = document.getElementById('pluginsDrawer').classList.contains('open') && currentSettingsTab !== 'themes';
       if (isOpen) closeAllDrawers(); else openSettingsDrawer('plugins');
     });
     document.getElementById('themeNavBtn').addEventListener('click', () => {
       const isOpen = document.getElementById('pluginsDrawer').classList.contains('open') && currentSettingsTab === 'themes';
       if (isOpen) closeAllDrawers(); else openSettingsDrawer('themes');
-    });
-    document.getElementById('shortcutsNavBtn').addEventListener('click', () => {
-      const isOpen = document.getElementById('pluginsDrawer').classList.contains('open') && currentSettingsTab === 'shortcuts';
-      if (isOpen) closeAllDrawers(); else openSettingsDrawer('shortcuts');
     });
     document.getElementById('historyBtn').addEventListener('click', () => {
       const drawer = document.getElementById('historyDrawer');
@@ -3065,7 +3951,7 @@
       if (sourceInput.value.trim()) runTranslation(false);
     });
     document.getElementById('speakSourceBtn').addEventListener('click', () => { if (sourceInput.value.trim()) speakText(sourceInput.value.trim()); });
-    document.getElementById('copySourceBtn').addEventListener('click', () => { if (sourceInput.value.trim()) copyText(sourceInput.value.trim(), '已复制原文'); });
+    document.getElementById('copySourceBtn').addEventListener('click', function() { if (sourceInput.value.trim()) { copyText(sourceInput.value.trim(), '已复制原文'); flashCopyButton(this); } });
     document.getElementById('mergeLinesBtn').addEventListener('click', () => {
       if (!sourceInput.value.trim()) return;
       sourceInput.value = sourceInput.value.replace(/\r?\n+/g, ' ').replace(/\s{2,}/g, ' ').trim();
@@ -3107,7 +3993,7 @@
         // Always start clean & empty by default
         sourceInput.value = '';
         autoGrowTextarea();
-        resultsContainer.innerHTML = '';
+        renderEmptyState();
         detectedLangTag.textContent = '就绪';
         activeEngineCount.textContent = '输入即自动翻译';
       } catch (e) {

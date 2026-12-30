@@ -38,7 +38,7 @@
 
 ## 下载与使用
 
-1. 前往 **[Releases 页面](https://github.com/l-Yohan/PopTrans/releases/latest)** 下载 `PopTrans-v3.2.0-win-x64.zip`（Windows）或 macOS `.dmg`（由 GitHub Actions 自动构建）。
+1. 前往 **[Releases 页面](https://github.com/l-Yohan/PopTrans/releases/latest)** 下载 `PopTrans-v3.2.1-win-x64.zip`（Windows）或 macOS `.dmg`（由 GitHub Actions 自动构建）。
 2. Windows 解压后直接双击 `PopTrans.exe` 即可使用（配置保存在同目录 `data/` 下）。
 
 ---

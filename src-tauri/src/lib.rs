@@ -22,7 +22,9 @@ use std::time::{Duration, Instant};
 use tauri::image::Image as TauriImage;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, PhysicalSize, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+#[cfg(target_os = "windows")]
+use tauri::PhysicalSize;
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -70,6 +72,7 @@ struct AppRuntime {
     is_autostart_launch: bool,
     outside_stop: Mutex<Option<Arc<AtomicBool>>>,
     cached_screen: Mutex<Option<CapturedScreen>>,
+    webview_data_dir: Mutex<Option<std::path::PathBuf>>,
 }
 
 impl AppRuntime {
@@ -550,6 +553,7 @@ fn ensure_snip_window(app: &AppHandle, rt: &Arc<AppRuntime>) -> Option<tauri::We
     if let Some(win) = app.get_webview_window("snip") {
         return Some(win);
     }
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     let mut builder = WebviewWindowBuilder::new(app, "snip", WebviewUrl::App("snip.html".into()))
         .title("PopTrans Snip")
         .decorations(false)
@@ -559,7 +563,12 @@ fn ensure_snip_window(app: &AppHandle, rt: &Arc<AppRuntime>) -> Option<tauri::We
         .inner_size(320.0, 200.0);
     #[cfg(target_os = "windows")]
     {
-        let wv_dir = rt.store.data_dir.join("ebwebview");
+        let wv_dir = rt
+            .webview_data_dir
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+            .unwrap_or_else(|| rt.store.data_dir.join("ebwebview"));
         let _ = std::fs::create_dir_all(&wv_dir);
         builder = builder.data_directory(wv_dir);
     }
@@ -1672,13 +1681,12 @@ fn migrate_and_cleanup_legacy_install(
         "vk_swiftshader.dll",
         "vk_swiftshader_icd.json",
         "vulkan-1.dll",
-        // Lite
+        // Lite (keep WinBob.exe compatibility forwarder for old v2.x shortcuts)
         "Microsoft.Web.WebView2.Core.dll",
         "Microsoft.Web.WebView2.WinForms.dll",
         "WebView2Loader.dll",
         "PopTrans.exe.config",
         "version.txt",
-        "WinBob.exe",
     ];
     for file_name in legacy_files {
         let p = install_dir.join(file_name);
@@ -1688,9 +1696,107 @@ fn migrate_and_cleanup_legacy_install(
     }
 }
 
+fn write_startup_error_log(data_dir: &std::path::Path, detail: &str) -> std::path::PathBuf {
+    let ts = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
+    let entry = format!("[{}] v{} {}\n", ts, APP_VERSION, detail);
+    let primary = data_dir.join("tmp").join("startup-error.log");
+    if let Some(parent) = primary.parent() {
+        if std::fs::create_dir_all(parent).is_ok() {
+            use std::io::Write;
+            if let Ok(mut f) = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&primary)
+            {
+                if f.write_all(entry.as_bytes()).is_ok() {
+                    return primary;
+                }
+            }
+        }
+    }
+    let fallback = std::env::temp_dir().join("poptrans-startup-error.log");
+    use std::io::Write;
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&fallback)
+    {
+        let _ = f.write_all(entry.as_bytes());
+    }
+    fallback
+}
+
+fn build_main_window_with_fallback(
+    app: &tauri::App,
+    data_dir: &std::path::Path,
+    w: f64,
+    h: f64,
+) -> Result<(tauri::WebviewWindow, Option<std::path::PathBuf>), String> {
+    #[cfg(target_os = "windows")]
+    let candidates: Vec<Option<std::path::PathBuf>> = {
+        let mut list = vec![Some(data_dir.join("ebwebview"))];
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            list.push(Some(
+                std::path::PathBuf::from(local)
+                    .join("PopTrans")
+                    .join("EBWebView"),
+            ));
+        }
+        list.push(None);
+        list
+    };
+    #[cfg(not(target_os = "windows"))]
+    let candidates: Vec<Option<std::path::PathBuf>> = {
+        let _ = data_dir;
+        vec![None]
+    };
+
+    let mut errors: Vec<String> = Vec::new();
+    for cand in candidates {
+        if let Some(existing) = app.get_webview_window("main") {
+            let _ = existing.destroy();
+        }
+        #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
+        let mut win_builder =
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
+                .title("PopTrans")
+                .inner_size(w, h)
+                .min_inner_size(376.0, 420.0)
+                .decorations(false)
+                .transparent(true)
+                .shadow(false)
+                .resizable(true)
+                .center()
+                .visible(false)
+                .disable_drag_drop_handler();
+        #[cfg(target_os = "windows")]
+        if let Some(ref dir) = cand {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                errors.push(format!("create_dir_all({}): {}", dir.display(), e));
+                continue;
+            }
+            win_builder = win_builder.data_directory(dir.clone());
+        }
+        match win_builder.build() {
+            Ok(win) => return Ok((win, cand)),
+            Err(e) => {
+                let label = cand
+                    .as_ref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_else(|| "<default>".to_string());
+                errors.push(format!("[{}] {}", label, e));
+            }
+        }
+    }
+    Err(errors.join(" | "))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let data_dir = resolve_data_dir();
+    let data_dir_for_err = data_dir.clone();
+    let fatal_dialog_shown = Arc::new(AtomicBool::new(false));
+    let fatal_dialog_setup = fatal_dialog_shown.clone();
 
     let args: Vec<String> = std::env::args().collect();
     let is_autostart = args.iter().any(|a| a == "--autostart" || a == "--hidden");
@@ -1747,6 +1853,7 @@ pub fn run() {
         is_autostart_launch: is_autostart,
         outside_stop: Mutex::new(None),
         cached_screen: Mutex::new(None),
+        webview_data_dir: Mutex::new(None),
     });
 
     let rt_setup = rt.clone();
@@ -1768,7 +1875,7 @@ pub fn run() {
         builder = builder.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     }
 
-    builder
+    let builder = builder
         .invoke_handler(tauri::generate_handler![
             app_bootstrap,
             config_save,
@@ -1826,28 +1933,40 @@ pub fn run() {
                 _ => (preset_w, preset_h),
             };
             suppress_resize_save(&rt_setup, Duration::from_millis(700));
-            let mut win_builder = WebviewWindowBuilder::new(
-                app,
-                "main",
-                WebviewUrl::App("index.html".into()),
-            )
-            .title("PopTrans")
-            .inner_size(w, h)
-            .min_inner_size(376.0, 420.0)
-            .decorations(false)
-            .transparent(true)
-            .shadow(false)
-            .resizable(true)
-            .center()
-            .visible(false)
-            .disable_drag_drop_handler();
-            #[cfg(target_os = "windows")]
-            {
-                let wv_dir = rt_setup.store.data_dir.join("ebwebview");
-                let _ = std::fs::create_dir_all(&wv_dir);
-                win_builder = win_builder.data_directory(wv_dir);
-            }
-            let win = win_builder.build()?;
+            let (win, chosen_wv_dir) =
+                match build_main_window_with_fallback(app, &rt_setup.store.data_dir, w, h) {
+                    Ok(res) => res,
+                    Err(err_msg) => {
+                        let log_path =
+                            write_startup_error_log(&rt_setup.store.data_dir, &err_msg);
+                        fatal_dialog_setup.store(true, Ordering::SeqCst);
+                        if !platform::is_webview2_installed() {
+                            platform::show_fatal_error_dialog(
+                                "PopTrans 缺少运行环境",
+                                "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
+                                true,
+                            );
+                        } else {
+                            platform::show_fatal_error_dialog(
+                                "PopTrans 启动失败",
+                                &format!(
+                                    "初始化主窗口失败：{}\n\n错误日志已保存至：\n{}\n\n请尝试安装/修复 Microsoft Edge WebView2 运行时，或将错误日志反馈给开发者。",
+                                    err_msg,
+                                    log_path.display()
+                                ),
+                                false,
+                            );
+                        }
+                        return Err(Box::new(std::io::Error::new(
+                            std::io::ErrorKind::Other,
+                            err_msg,
+                        )));
+                    }
+                };
+            *rt_setup
+                .webview_data_dir
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = chosen_wv_dir;
             {
                 let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
                 platform::strip_windows_frame_border(&win);
@@ -2124,9 +2243,31 @@ pub fn run() {
             }
 
             Ok(())
-        })
-        .run(tauri::generate_context!())
-        .expect("error while running PopTrans");
+        });
+
+    if let Err(e) = builder.run(tauri::generate_context!()) {
+        let msg = format!("Tauri runtime error: {}", e);
+        let log_path = write_startup_error_log(&data_dir_for_err, &msg);
+        if !fatal_dialog_shown.load(Ordering::SeqCst) {
+            if !platform::is_webview2_installed() {
+                platform::show_fatal_error_dialog(
+                    "PopTrans 缺少运行环境",
+                    "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
+                    true,
+                );
+            } else {
+                platform::show_fatal_error_dialog(
+                    "PopTrans 启动失败",
+                    &format!(
+                        "程序启动异常：{}\n\n错误日志已保存至：\n{}",
+                        msg,
+                        log_path.display()
+                    ),
+                    false,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(all(test, target_os = "windows"))]
@@ -2182,7 +2323,7 @@ mod tests {
         assert!(!root.join("public").exists());
         assert!(!root.join("ffmpeg.dll").exists());
         assert!(!root.join("WebView2Loader.dll").exists());
-        assert!(!root.join("WinBob.exe").exists());
+        assert!(root.join("WinBob.exe").is_file());
 
         assert!(root.join("PopTrans.exe").is_file());
         assert!(data_dir.join("config.json").is_file());

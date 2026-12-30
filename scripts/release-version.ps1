@@ -21,7 +21,7 @@ if (-not (Test-Path $GhExe)) {
 
 Set-Location $RootDir
 
-$GitProxyArgs = @()
+$GitProxyArgs = @('-c', 'http.sslBackend=schannel', '-c', 'http.version=HTTP/1.1', '-c', 'http.postBuffer=524288000')
 if (-not $env:HTTPS_PROXY -and -not $env:HTTP_PROXY) {
   try {
     $ie = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' -ErrorAction SilentlyContinue
@@ -31,10 +31,13 @@ if (-not $env:HTTPS_PROXY -and -not $env:HTTP_PROXY) {
       $env:HTTP_PROXY = $ps
       $env:HTTPS_PROXY = $ps
       $env:ALL_PROXY = $ps
-      $GitProxyArgs = @('-c', "http.proxy=$ps", '-c', "https.proxy=$ps")
+      $GitProxyArgs += @('-c', "http.proxy=$ps", '-c', "https.proxy=$ps")
       Write-Host "[Proxy] Using Windows system proxy: $ps"
     }
   } catch {}
+} else {
+  $ps = if ($env:HTTPS_PROXY) { $env:HTTPS_PROXY } else { $env:HTTP_PROXY }
+  $GitProxyArgs += @('-c', "http.proxy=$ps", '-c', "https.proxy=$ps")
 }
 
 $existingTag = git tag -l $Tag

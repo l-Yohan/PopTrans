@@ -72,7 +72,8 @@ mod imp {
     };
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
-        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_BINARY, REG_SZ,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WRITE,
+        REG_BINARY, REG_SZ,
     };
     use windows_sys::Win32::System::Threading::{
         OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
@@ -84,12 +85,12 @@ mod imp {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
-        GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, WindowFromPoint,
-        GWL_EXSTYLE, GWL_STYLE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
-        SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
-        WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_CLIENTEDGE,
-        WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
-        WS_SYSMENU, WS_THICKFRAME,
+        GetWindowRect, GetWindowThreadProcessId, MessageBoxW, SetWindowLongW, SetWindowPos,
+        WindowFromPoint, GWL_EXSTYLE, GWL_STYLE, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK,
+        MB_YESNO, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
+        SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER, WS_CAPTION,
+        WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
+        WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
 
     const CF_DIB: u32 = 8;
@@ -777,6 +778,110 @@ mod imp {
 
         get_autostart_status()
     }
+
+    fn reg_get_string_root(root: HKEY, subkey: &str, name: &str) -> Option<String> {
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let sub_w = to_wide(subkey);
+            if RegOpenKeyExW(root, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+                return None;
+            }
+            let name_w = to_wide(name);
+            let mut data_type: u32 = 0;
+            let mut size: u32 = 0;
+            if RegQueryValueExW(
+                hkey,
+                name_w.as_ptr(),
+                std::ptr::null_mut(),
+                &mut data_type,
+                std::ptr::null_mut(),
+                &mut size,
+            ) != 0
+                || data_type != REG_SZ
+                || size < 2
+            {
+                RegCloseKey(hkey);
+                return None;
+            }
+            let mut buf = vec![0u16; (size as usize) / 2];
+            let res = RegQueryValueExW(
+                hkey,
+                name_w.as_ptr(),
+                std::ptr::null_mut(),
+                &mut data_type,
+                buf.as_mut_ptr() as *mut u8,
+                &mut size,
+            );
+            RegCloseKey(hkey);
+            if res != 0 {
+                return None;
+            }
+            while buf.last() == Some(&0) {
+                buf.pop();
+            }
+            Some(String::from_utf16_lossy(&buf))
+        }
+    }
+
+    pub fn is_webview2_installed() -> bool {
+        let keys = [
+            (
+                HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            ),
+            (
+                HKEY_LOCAL_MACHINE,
+                r"SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            ),
+            (
+                HKEY_CURRENT_USER,
+                r"Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}",
+            ),
+        ];
+        for (root, subkey) in keys {
+            if let Some(ver) = reg_get_string_root(root, subkey, "pv") {
+                let v = ver.trim();
+                if !v.is_empty() && v != "0.0.0.0" {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    pub fn show_fatal_error_dialog(title: &str, message: &str, offer_webview2_download: bool) {
+        let title_w = to_wide(title);
+        let msg_w = to_wide(message);
+        unsafe {
+            if offer_webview2_download {
+                let res = MessageBoxW(
+                    std::ptr::null_mut(),
+                    msg_w.as_ptr(),
+                    title_w.as_ptr(),
+                    MB_YESNO | MB_ICONWARNING,
+                );
+                if res == IDYES {
+                    use std::os::windows::process::CommandExt;
+                    let _ = std::process::Command::new("cmd")
+                        .args([
+                            "/c",
+                            "start",
+                            "",
+                            "https://go.microsoft.com/fwlink/p/?LinkId=2124703",
+                        ])
+                        .creation_flags(0x08000000)
+                        .spawn();
+                }
+            } else {
+                MessageBoxW(
+                    std::ptr::null_mut(),
+                    msg_w.as_ptr(),
+                    title_w.as_ptr(),
+                    MB_OK | MB_ICONERROR,
+                );
+            }
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -895,6 +1000,18 @@ mod imp {
     pub fn reconcile_autostart(_config_flag: Option<bool>) -> AutoStartStatus {
         get_autostart_status()
     }
+
+    pub fn is_foreground_system_flyout() -> bool {
+        false
+    }
+
+    pub fn is_webview2_installed() -> bool {
+        true
+    }
+
+    pub fn show_fatal_error_dialog(_title: &str, message: &str, _offer_webview2_download: bool) {
+        eprintln!("[PopTrans] {}", message);
+    }
 }
 
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
@@ -940,6 +1057,14 @@ mod imp {
 
     pub fn is_foreground_system_flyout() -> bool {
         false
+    }
+
+    pub fn is_webview2_installed() -> bool {
+        true
+    }
+
+    pub fn show_fatal_error_dialog(_title: &str, message: &str, _offer_webview2_download: bool) {
+        eprintln!("[PopTrans] {}", message);
     }
 }
 

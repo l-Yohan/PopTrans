@@ -2,6 +2,13 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.2.1] - 2026-12-30
+
+- 修复部分 Windows 用户更新后打不开的问题：不再删除 WinBob.exe 兼容跳转器并重新随包附带（兼容旧 WinBob 快捷方式与 v2.x 原地升级）
+- 新增 Windows 启动自愈与友好报错引导：ebwebview 初始化失败自动回退 %LOCALAPPDATA%\PopTrans\EBWebView，缺少 WebView2 Runtime 时弹窗一键引导安装并写入 startup-error.log，彻底告别静默闪退
+- 修复 macOS 编译报错（补全非 Windows 平台 is_foreground_system_flyout 占位实现），恢复 GitHub Actions 自动产出 macOS Apple Silicon / Intel .dmg
+- 包含深色背景截图 OCR 反色增强与多语言 WinRT OCR 结果优选优化
+
 ## [v3.2.0] - 2026-12-30
 
 - 全面重构为 Rust + Tauri 2 跨平台原生架构（支持 Windows + macOS），安装包体积由 110 MB 锐减至约 3 MB，彻底告别百兆 Electron

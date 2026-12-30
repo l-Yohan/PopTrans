@@ -24,11 +24,8 @@ namespace PopTransLite
 
         static AutoUpdater()
         {
-            try
-            {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288 | SecurityProtocolType.Tls12;
-            }
-            catch { }
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)12288; } catch { }
         }
 
         public static string NormalizeVersion(string v)

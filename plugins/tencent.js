@@ -30,6 +30,20 @@ module.exports = {
   iconClass: 'tencent',
   description: '腾讯云机器翻译官方 API，每月 500 万字符免费额度，响应极快',
   requiresKey: true,
+  guide: {
+    summary: '每月 500 万字符免费额度，响应极快（需先开通服务再拿密钥）',
+    links: [
+      { label: '1. 开通机器翻译', url: 'https://console.cloud.tencent.com/tmt' },
+      { label: '2. 获取 API 密钥', url: 'https://console.cloud.tencent.com/cam/capi' }
+    ],
+    steps: [
+      '登录腾讯云并完成个人实名认证',
+      '点上方「1. 开通机器翻译」，勾选协议免费开通文本翻译服务',
+      '点上方「2. 获取 API 密钥」，新建密钥并复制 SecretId 与 SecretKey（推荐用授予 QcloudTMTFullAccess 权限的子账号）',
+      '粘贴到下方对应输入框，地域默认 ap-beijing 即可，点「测试」通过后「保存启用」'
+    ],
+    tip: '超出每月 500 万免费额度后按量计费，可在控制台设置额度告警。'
+  },
   fields: [
     {
       key: 'secretId',

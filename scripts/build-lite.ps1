@@ -30,26 +30,29 @@ if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
-# Convert assets/icon.png -> temporary .ico so PopTrans.exe has our crisp icon in Windows Explorer!
-$IcoPath = Join-Path $WvCache 'poptrans.ico'
-$IconPng = Join-Path $RootDir 'assets\icon.png'
-if (Test-Path $IconPng) {
-  Add-Type -AssemblyName System.Drawing
-  $pngBytes = [System.IO.File]::ReadAllBytes($IconPng)
-  $bmp = [System.Drawing.Bitmap]::FromFile($IconPng)
-  $w = [byte]($(if ($bmp.Width -ge 256) { 0 } else { $bmp.Width }))
-  $h = [byte]($(if ($bmp.Height -ge 256) { 0 } else { $bmp.Height }))
-  $bmp.Dispose()
-  $ms = New-Object System.IO.MemoryStream
-  $bw = New-Object System.IO.BinaryWriter($ms)
-  $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]1)
-  $bw.Write($w); $bw.Write($h); $bw.Write([byte]0); $bw.Write([byte]0)
-  $bw.Write([UInt16]1); $bw.Write([UInt16]32)
-  $bw.Write([UInt32]$pngBytes.Length); $bw.Write([UInt32]22)
-  $bw.Write($pngBytes)
-  $bw.Flush()
-  [System.IO.File]::WriteAllBytes($IcoPath, $ms.ToArray())
-  $bw.Dispose(); $ms.Dispose()
+# Use multi-size assets/poptrans.ico directly (fallback to converting assets/icon.png if absent)
+$IcoPath = Join-Path $RootDir 'assets\poptrans.ico'
+if (-not (Test-Path $IcoPath)) {
+  $IcoPath = Join-Path $WvCache 'poptrans.ico'
+  $IconPng = Join-Path $RootDir 'assets\icon.png'
+  if (Test-Path $IconPng) {
+    Add-Type -AssemblyName System.Drawing
+    $pngBytes = [System.IO.File]::ReadAllBytes($IconPng)
+    $bmp = [System.Drawing.Bitmap]::FromFile($IconPng)
+    $w = [byte]($(if ($bmp.Width -ge 256) { 0 } else { $bmp.Width }))
+    $h = [byte]($(if ($bmp.Height -ge 256) { 0 } else { $bmp.Height }))
+    $bmp.Dispose()
+    $ms = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($ms)
+    $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]1)
+    $bw.Write($w); $bw.Write($h); $bw.Write([byte]0); $bw.Write([byte]0)
+    $bw.Write([UInt16]1); $bw.Write([UInt16]32)
+    $bw.Write([UInt32]$pngBytes.Length); $bw.Write([UInt32]22)
+    $bw.Write($pngBytes)
+    $bw.Flush()
+    [System.IO.File]::WriteAllBytes($IcoPath, $ms.ToArray())
+    $bw.Dispose(); $ms.Dispose()
+  }
 }
 
 Write-Host "[1/4] Compiling native WebView2 PopTrans.exe (Lite)..."
@@ -102,32 +105,6 @@ if (Test-Path $IcoPath) { $cscArgs = @("/win32icon:$IcoPath") + $cscArgs }
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile PopTrans Lite." }
 
-# Build tiny WinBob.exe compatibility shim so older WinBob (v2.3.x / v2.4.0) auto-updaters and shortcuts launch PopTrans.exe seamlessly
-$ShimSrc = Join-Path $RootDir 'native\LegacyWinBobLauncher.cs'
-if (Test-Path $ShimSrc) {
-  $ShimOut = Join-Path $StageDir 'WinBob.exe'
-  $ShimAsmPath = Join-Path $WvCache 'LegacyLauncherAssemblyInfo.cs'
-  $ShimAsm = @"
-using System.Reflection;
-[assembly: AssemblyTitle("PopTrans Launcher")]
-[assembly: AssemblyDescription("Compatibility launcher forwarding WinBob.exe to PopTrans.exe")]
-[assembly: AssemblyProduct("PopTrans")]
-[assembly: AssemblyVersion("$AsmVer")]
-[assembly: AssemblyFileVersion("$AsmVer")]
-"@
-  [System.IO.File]::WriteAllText($ShimAsmPath, $ShimAsm, (New-Object System.Text.UTF8Encoding($false)))
-  $shimArgs = @(
-    '/nologo', '/optimize+', '/target:winexe', '/platform:x64',
-    "/out:$ShimOut",
-    '/r:System.dll',
-    $ShimAsmPath,
-    $ShimSrc
-  )
-  if (Test-Path $IcoPath) { $shimArgs = @("/win32icon:$IcoPath") + $shimArgs }
-  & $csc @shimArgs
-  if ($LASTEXITCODE -ne 0) { throw "Failed to compile WinBob.exe compatibility launcher." }
-}
-
 Write-Host "[2/4] Copying lightweight WebView2 runtime bridge & UI assets..."
 Copy-Item $CoreDll $StageDir -Force
 Copy-Item $WinFormsDll $StageDir -Force
@@ -135,6 +112,16 @@ Copy-Item $LoaderDll $StageDir -Force
 Copy-Item (Join-Path $RootDir 'public') (Join-Path $StageDir 'public') -Recurse -Force
 Copy-Item (Join-Path $RootDir 'assets') (Join-Path $StageDir 'assets') -Recurse -Force
 [System.IO.File]::WriteAllText((Join-Path $StageDir 'version.txt'), $Version, (New-Object System.Text.UTF8Encoding($false)))
+
+$ExeConfig = @"
+<?xml version="1.0" encoding="utf-8"?>
+<configuration>
+  <runtime>
+    <loadFromRemoteSources enabled="true"/>
+  </runtime>
+</configuration>
+"@
+[System.IO.File]::WriteAllText((Join-Path $StageDir 'PopTrans.exe.config'), $ExeConfig, (New-Object System.Text.UTF8Encoding($false)))
 
 $Guide = @"
 PopTrans v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
@@ -153,7 +140,9 @@ PopTrans v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
 - Esc     ：隐藏浮窗
 
 【说明】
+- 请先完整解压整个压缩包后再双击 PopTrans.exe 运行（不要在压缩包预览窗口中直接双击）。
 - Win11 及常规更新后的 Win10 均已预装 WebView2，双击 PopTrans.exe 即可直接运行。
+- 本程序未购买商业代码签名证书，若首次运行出现 Windows SmartScreen 提示「Windows 已保护你的电脑」，点击「更多信息」→「仍要运行」即可；也可在解压前右键 ZIP → 属性 → 勾选「解除锁定」再解压。
 - 如极少数精简版旧系统提示缺少 WebView2，可按提示一键安装，或改下载同版本 Full 全量独立版。
 "@
 [System.IO.File]::WriteAllText((Join-Path $StageDir '使用说明.txt'), $Guide, (New-Object System.Text.UTF8Encoding($false)))

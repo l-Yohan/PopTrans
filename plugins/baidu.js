@@ -22,6 +22,19 @@ module.exports = {
   iconClass: 'baidu',
   description: '填写百度翻译开放平台 APP ID 与密钥（每月免费 100 万字符，国内极速稳定）',
   requiresKey: true,
+  guide: {
+    summary: '实名认证后每月 100 万字符免费额度（标准版），国内极速稳定',
+    links: [
+      { label: '前往百度翻译开放平台', url: 'https://api.fanyi.baidu.com/' }
+    ],
+    steps: [
+      '点击上方按钮注册/登录百度翻译开放平台并完成开发者认证',
+      '点击「立即使用」开通「通用文本翻译 API」',
+      '进入「管理控制台」→「开发者信息」，复制 APP ID 和密钥',
+      '填入下方两个输入框，点「测试」通过后「保存启用」'
+    ],
+    tip: '完成个人认证（免费）后，免费额度可从每月 5 万提升至 100 万字符。'
+  },
   fields: [
     {
       key: 'appId',

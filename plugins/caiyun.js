@@ -16,6 +16,19 @@ module.exports = {
   iconClass: 'caiyun',
   description: '经典必装翻译引擎，中/英/日互译流畅自然，国内直连极快',
   requiresKey: true,
+  guide: {
+    summary: '中/英/日互译流畅自然，国内直连极快',
+    links: [
+      { label: '前往彩云控制台拿 Token', url: 'https://dashboard.caiyunapp.com/' }
+    ],
+    steps: [
+      '点击上方按钮注册并登录彩云科技开放平台，按提示完成开发者信息填写',
+      '在应用管理中创建应用，类型选择「彩云小译 API」',
+      '在左侧「我的令牌 / 令牌列表」中复制你的 Token',
+      '粘贴到下方「彩云小译 Token」输入框，点「测试」通过后「保存启用」'
+    ],
+    tip: '彩云小译目前仅支持中、英、日互译。'
+  },
   fields: [
     {
       key: 'token',

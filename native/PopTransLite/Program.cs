@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -41,6 +42,13 @@ namespace PopTransLite
         private bool _isPinned = false;
         private bool _isQuitting = false;
         private bool _webReady = false;
+        private string _webInitError = "";
+        private Action _pendingShow = null;
+        private int _navStage = 0;
+        private ulong _activeNavId = 0;
+        private bool _gpuFallbackAttempted = false;
+        private bool _isRecoveringWebView = false;
+        private string _indexHtmlPath = "";
         private bool _isHotkeyBusy = false;
         private long _lastHotkeyAt = 0;
         private long _lastShownAt = 0;
@@ -48,8 +56,8 @@ namespace PopTransLite
         private Dictionary<string, object> _hotkeyStatus = new Dictionary<string, object>();
         private Dictionary<string, object> _latestUpdateInfo = null;
         private readonly System.Windows.Forms.Timer _updateTimer = new System.Windows.Forms.Timer();
+        private readonly System.Windows.Forms.Timer _navFallbackTimer = new System.Windows.Forms.Timer();
 
-        private readonly System.Windows.Forms.Timer _revealTimer = new System.Windows.Forms.Timer();
         private readonly System.Windows.Forms.Timer _outsideTimer = new System.Windows.Forms.Timer();
         private bool _prevMouseDown = false;
 
@@ -115,12 +123,12 @@ namespace PopTransLite
             Text = "PopTrans";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
+            Location = new Point(-32000, -32000);
             Size = dims;
             MinimumSize = new Size(376, 420);
             TopMost = true;
             ShowInTaskbar = false;
             BackColor = ResolveThemeBackColor(JsonUtil.GetStr(gen, "themeStyle", "aurora"));
-            Opacity = 0;
 
             string iconPng = Path.Combine(ConfigStore.AppDir, "assets", "icon.png");
             if (File.Exists(iconPng))
@@ -128,14 +136,18 @@ namespace PopTransLite
                 try { using (var b = new Bitmap(iconPng)) Icon = Icon.FromHandle(b.GetHicon()); } catch { }
             }
 
-            _webView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.Transparent };
+            _webView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
             Controls.Add(_webView);
 
-            _revealTimer.Interval = 24;
-            _revealTimer.Tick += (s, e) =>
+            _navFallbackTimer.Interval = 5000;
+            _navFallbackTimer.Tick += (s, e) =>
             {
-                _revealTimer.Stop();
-                if (!IsDisposed && Visible) Opacity = 1;
+                _navFallbackTimer.Stop();
+                if (!_webReady && !_isQuitting && _webView != null && _webView.CoreWebView2 != null)
+                {
+                    LogError("nav-timeout", "Navigation timeout at stage " + _navStage);
+                    TryNextNavigationFallback(_webView.CoreWebView2);
+                }
             };
 
             _outsideTimer.Interval = 45;
@@ -145,9 +157,10 @@ namespace PopTransLite
             _updateTimer.Tick += (s, e) => RunUpdateCheckAsync(true);
             _updateTimer.Start();
 
-            SizeChanged += (s, e) => NativeServices.ApplyRoundedWindow(this, 8);
+            SizeChanged += (s, e) => { if (_webReady) NativeServices.ApplyRoundedWindow(this, 8); };
             Deactivate += (s, e) =>
             {
+                if (!_webReady) return;
                 if (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - _lastShownAt < 180) return;
                 if (!_isPinned && !_isQuitting && Visible) HidePopup();
             };
@@ -163,7 +176,6 @@ namespace PopTransLite
             CreateTray();
             Load += async (s, e) =>
             {
-                NativeServices.ApplyRoundedWindow(this, 8);
                 NativeServices.WarmupOcrAsync();
                 RegisterGlobalHotkeys();
                 ThreadPool.QueueUserWorkItem(_ =>
@@ -171,7 +183,14 @@ namespace PopTransLite
                     Thread.Sleep(6000);
                     if (!_isQuitting) RunUpdateCheckSync(true);
                 });
-                await InitWebViewAsync();
+                try
+                {
+                    await InitWebViewAsync(false);
+                }
+                catch (Exception ex)
+                {
+                    HandleWebViewInitFailure(ex);
+                }
             };
         }
 
@@ -221,7 +240,7 @@ namespace PopTransLite
             _tray.MouseClick += (s, e) =>
             {
                 if (e.Button != MouseButtons.Left) return;
-                if (Visible) HidePopup();
+                if (IsPopupShown()) HidePopup();
                 else ShowPopup(false, true, true, null);
             };
             RebuildTrayMenu();
@@ -236,7 +255,7 @@ namespace PopTransLite
             string scOcr = JsonUtil.GetStr(sc, "ocrModal", "Alt+2");
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add("唤出 / 隐藏 PopTrans (" + scFocus + ")", null, (s, e) => { if (Visible) HidePopup(); else ShowPopup(false, true, true, null); });
+            menu.Items.Add("唤出 / 隐藏 PopTrans (" + scFocus + ")", null, (s, e) => { if (IsPopupShown()) HidePopup(); else ShowPopup(false, true, true, null); });
             menu.Items.Add("全局划词翻译 (" + scSel + ")", null, (s, e) => TriggerSelectionTranslate());
             menu.Items.Add("全局截图 OCR (" + scOcr + ")", null, (s, e) => TriggerSnipOcr());
             menu.Items.Add(new ToolStripSeparator());
@@ -310,11 +329,50 @@ namespace PopTransLite
         {
             _isQuitting = true;
             _outsideTimer.Stop();
-            _revealTimer.Stop();
+            _navFallbackTimer.Stop();
             _updateTimer.Stop();
             UnregisterAllHotkeys();
             if (_tray != null) { _tray.Visible = false; _tray.Dispose(); }
             Application.Exit();
+        }
+
+        static void LogError(string stage, string message)
+        {
+            try
+            {
+                Directory.CreateDirectory(ConfigStore.DataDir);
+                string logPath = Path.Combine(ConfigStore.DataDir, "lite-error.log");
+                string line = "[" + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff") + "] [" + stage + "] " + message + Environment.NewLine;
+                File.AppendAllText(logPath, line, new UTF8Encoding(false));
+            }
+            catch { }
+        }
+
+        static void LogError(string stage, Exception ex)
+        {
+            LogError(stage, ex == null ? "unknown error" : ex.ToString());
+        }
+
+        void HandleWebViewInitFailure(Exception ex)
+        {
+            LogError("webview-init", ex);
+            string logPath = Path.Combine(ConfigStore.DataDir, "lite-error.log");
+            string detail = ex != null ? ex.Message : "未知错误";
+            _webInitError = "PopTrans Lite 界面初始化失败。\n\n"
+                + "错误详情：" + detail + "\n"
+                + "日志位置：" + logPath + "\n\n"
+                + "建议操作：\n"
+                + "1. 确认已完整解压压缩包（保留 public 与 WebView2 DLL）；\n"
+                + "2. 修复或重装 Microsoft Edge WebView2 运行时；\n"
+                + "3. 或改用同版本 Full 独立全量版。";
+            try
+            {
+                if (IsHandleCreated && !IsDisposed)
+                {
+                    MessageBox.Show(_webInitError, "PopTrans Lite — 界面初始化失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                }
+            }
+            catch { }
         }
 
         void SendUpdateEvent(Dictionary<string, object> payload)
@@ -399,7 +457,7 @@ namespace PopTransLite
                 else if (id == HOTKEY_SNIP) TriggerSnipOcr();
                 else if (id == HOTKEY_TOGGLE)
                 {
-                    if (Visible && ContainsFocus) HidePopup();
+                    if (IsPopupShown() && ContainsFocus) HidePopup();
                     else ShowPopup(true, true, true, null);
                 }
                 return;
@@ -418,12 +476,26 @@ namespace PopTransLite
             _outsideTimer.Start();
         }
 
+        bool IsPopupShown()
+        {
+            return Visible && _webReady && Location.X > -10000 && Location.Y > -10000;
+        }
+
         void ShowPopup(bool nearCursor, bool focusInput, bool clearFirst, string translateText)
         {
             if (InvokeRequired) { BeginInvoke((Action)(() => ShowPopup(nearCursor, focusInput, clearFirst, translateText))); return; }
-            _revealTimer.Stop();
+            if (!_webReady)
+            {
+                if (!string.IsNullOrEmpty(_webInitError))
+                {
+                    MessageBox.Show(_webInitError, "PopTrans Lite — 界面初始化失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    return;
+                }
+                _pendingShow = () => ShowPopup(nearCursor, focusInput, clearFirst, translateText);
+                return;
+            }
             _lastShownAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            bool alreadyVisible = Visible;
+            bool isOnScreen = IsPopupShown();
 
             if (nearCursor)
             {
@@ -435,17 +507,21 @@ namespace PopTransLite
                 if (y + Height > wa.Bottom) y = Math.Max(wa.Top + 8, wa.Bottom - Height - 10);
                 Location = new Point(x, y);
             }
-            else if (!alreadyVisible)
+            else if (!isOnScreen)
             {
                 Rectangle wa = Screen.FromPoint(Cursor.Position).WorkingArea;
                 Location = new Point(wa.Left + (wa.Width - Width) / 2, wa.Top + (wa.Height - Height) / 2);
             }
 
-            if (!alreadyVisible)
+            if (!Visible)
             {
-                Opacity = 0;
                 Show();
-                NativeServices.ApplyRoundedWindow(this, 8);
+            }
+            NativeServices.ApplyRoundedWindow(this, 8);
+            if (_webView != null && !_webView.IsDisposed)
+            {
+                _webView.PerformLayout();
+                _webView.Invalidate();
             }
 
             if (translateText != null)
@@ -457,8 +533,6 @@ namespace PopTransLite
                 SendQuickAction(new Dictionary<string, object> { { "type", "focus-input" } });
 
             Activate();
-            if (!alreadyVisible) _revealTimer.Start();
-            else Opacity = 1;
 
             if (!_isPinned) StartOutsideTimer();
         }
@@ -466,11 +540,9 @@ namespace PopTransLite
         void HidePopup()
         {
             if (InvokeRequired) { BeginInvoke((Action)HidePopup); return; }
-            _revealTimer.Stop();
             _outsideTimer.Stop();
             if (Visible)
             {
-                Opacity = 0;
                 Hide();
                 SendQuickAction(new Dictionary<string, object> { { "type", "clear-reset" } });
             }
@@ -513,7 +585,7 @@ namespace PopTransLite
             try
             {
                 bool wasVis = Visible;
-                if (wasVis) { _outsideTimer.Stop(); Opacity = 0; Hide(); Thread.Sleep(25); }
+                if (wasVis) { _outsideTimer.Stop(); Hide(); Thread.Sleep(25); }
 
                 Rectangle bounds = SystemInformation.VirtualScreen;
                 Bitmap screenBmp = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb);
@@ -571,13 +643,108 @@ namespace PopTransLite
             }
         }
 
-        async Task InitWebViewAsync()
+        void RecreateWebViewControl()
         {
-            string userDataDir = Path.Combine(ConfigStore.DataDir, "userdata");
-            Directory.CreateDirectory(userDataDir);
-            var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            if (_webView != null)
+            {
+                try { Controls.Remove(_webView); } catch { }
+                try { _webView.Dispose(); } catch { }
+                _webView = null;
+            }
+            _webView = new WebView2 { Dock = DockStyle.Fill, DefaultBackgroundColor = BackColor };
+            Controls.Add(_webView);
             if (!_webView.IsHandleCreated) { _webView.CreateControl(); var _ = _webView.Handle; }
-            await _webView.EnsureCoreWebView2Async(env);
+        }
+
+        void TryNextNavigationFallback(CoreWebView2 core)
+        {
+            if (_isQuitting || core == null) return;
+            try
+            {
+                if (_navStage == 0)
+                {
+                    _navStage = 1;
+                    _activeNavId = 0;
+                    _navFallbackTimer.Interval = 5000;
+                    _navFallbackTimer.Start();
+                    core.Navigate(new Uri(_indexHtmlPath).AbsoluteUri);
+                }
+                else if (_navStage == 1)
+                {
+                    _navStage = 2;
+                    _activeNavId = 0;
+                    _navFallbackTimer.Stop();
+                    string html = File.ReadAllText(_indexHtmlPath, Encoding.UTF8);
+                    core.NavigateToString(html);
+                }
+                else
+                {
+                    _navFallbackTimer.Stop();
+                    string logPath = Path.Combine(ConfigStore.DataDir, "lite-error.log");
+                    _webInitError = "PopTrans Lite 页面加载失败，所有回退方式均未成功。\n\n日志位置：" + logPath;
+                    LogError("nav-exhausted", "All navigation fallbacks failed.");
+                    if (IsHandleCreated && !IsDisposed)
+                    {
+                        MessageBox.Show(_webInitError, "PopTrans Lite — 页面加载失败", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                LogError("nav-fallback-stage-" + _navStage, ex);
+                if (_navStage < 2)
+                {
+                    TryNextNavigationFallback(core);
+                }
+                else
+                {
+                    HandleWebViewInitFailure(ex);
+                }
+            }
+        }
+
+        async Task InitWebViewAsync(bool disableGpu = false)
+        {
+            string publicDir = Path.Combine(ConfigStore.AppDir, "public");
+            _indexHtmlPath = Path.Combine(publicDir, "index.html");
+            if (!File.Exists(_indexHtmlPath))
+            {
+                string msg = "未找到界面文件：public\\index.html\n\n请先完整解压整个 PopTrans Lite 压缩包后再双击 PopTrans.exe 运行，不要在压缩包预览窗口内直接打开或单独移动 PopTrans.exe。";
+                LogError("missing-public", "Missing file: " + _indexHtmlPath);
+                _webInitError = msg;
+                MessageBox.Show(msg, "PopTrans Lite — 缺少界面文件", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                QuitApp();
+                return;
+            }
+
+            string browserArgs = "--proxy-bypass-list=app.poptrans.local;*.poptrans.local;<-loopback> --disable-renderer-backgrounding --disable-background-timer-throttling --disable-backgrounding-occluded-windows";
+            if (disableGpu) browserArgs += " --disable-gpu";
+            var envOptions = new CoreWebView2EnvironmentOptions(browserArgs, null, null, false, null);
+
+            string udFolder = disableGpu ? "userdata-sw" : "userdata";
+            string userDataDir = Path.Combine(ConfigStore.DataDir, udFolder);
+            Directory.CreateDirectory(userDataDir);
+            if (!_webView.IsHandleCreated) { _webView.CreateControl(); var _ = _webView.Handle; }
+
+            Exception firstEx = null;
+            try
+            {
+                var env = await CoreWebView2Environment.CreateAsync(null, userDataDir, envOptions);
+                await _webView.EnsureCoreWebView2Async(env);
+            }
+            catch (Exception ex)
+            {
+                firstEx = ex;
+            }
+            if (firstEx != null)
+            {
+                LogError("webview-env-portable", firstEx);
+                string fallbackDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PopTrans", udFolder);
+                Directory.CreateDirectory(fallbackDataDir);
+                RecreateWebViewControl();
+                var fallbackEnv = await CoreWebView2Environment.CreateAsync(null, fallbackDataDir, envOptions);
+                await _webView.EnsureCoreWebView2Async(fallbackEnv);
+            }
 
             var core = _webView.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
@@ -585,7 +752,6 @@ namespace PopTransLite
             core.Settings.IsStatusBarEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
 
-            string publicDir = Path.Combine(ConfigStore.AppDir, "public");
             core.SetVirtualHostNameToFolderMapping("app.poptrans.local", publicDir, CoreWebView2HostResourceAccessKind.Allow);
 
             string bridgeScript = @"
@@ -623,6 +789,20 @@ namespace PopTransLite
     });
   }
 
+  try {
+    const origClip = navigator.clipboard;
+    const fallbackWrite = (t) => invoke('copyText', { text: String(t == null ? '' : t) });
+    if (!origClip || !origClip.writeText) {
+      Object.defineProperty(navigator, 'clipboard', {
+        configurable: true,
+        value: { writeText: fallbackWrite }
+      });
+    } else {
+      const origWrite = origClip.writeText.bind(origClip);
+      origClip.writeText = (t) => origWrite(t).catch(() => fallbackWrite(t));
+    }
+  } catch (e) {}
+
   window.poptrans = {
     isDesktop: true,
     isWebView2: true,
@@ -641,7 +821,8 @@ namespace PopTransLite
     checkUpdate: () => invoke('checkUpdate'),
     startUpdate: () => invoke('startUpdate'),
     onUpdateEvent: (cb) => { updateListeners.push(cb); },
-    openExternal: (url) => invoke('openExternal', { url })
+    openExternal: (url) => invoke('openExternal', { url }),
+    copyText: (text) => invoke('copyText', { text })
   };
 
   document.addEventListener('mousedown', (e) => {
@@ -654,15 +835,109 @@ namespace PopTransLite
 })();";
             await core.AddScriptToExecuteOnDocumentCreatedAsync(bridgeScript);
             core.WebMessageReceived += Core_WebMessageReceived;
-            core.NavigationCompleted += (s, e) =>
+            core.ProcessFailed += (s, e) =>
             {
-                if (!_webReady)
+                LogError("process-failed", "Kind=" + e.ProcessFailedKind + " Reason=" + e.Reason + " ExitCode=" + e.ExitCode);
+                if (_isQuitting) return;
+                if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.GpuProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.BrowserProcessExited)
                 {
-                    _webReady = true;
-                    if (_isAutoStart) Hide();
-                    else ShowPopup(false, true, true, null);
+                    if (!_gpuFallbackAttempted && !_isRecoveringWebView)
+                    {
+                        _gpuFallbackAttempted = true;
+                        _isRecoveringWebView = true;
+                        _webReady = false;
+                        _navStage = 0;
+                        _activeNavId = 0;
+                        _navFallbackTimer.Stop();
+                        try
+                        {
+                            BeginInvoke((Action)(async () =>
+                            {
+                                try
+                                {
+                                    RecreateWebViewControl();
+                                    await InitWebViewAsync(true);
+                                }
+                                catch (Exception recEx)
+                                {
+                                    HandleWebViewInitFailure(recEx);
+                                }
+                                finally
+                                {
+                                    _isRecoveringWebView = false;
+                                }
+                            }));
+                        }
+                        catch (Exception invEx)
+                        {
+                            _isRecoveringWebView = false;
+                            LogError("process-recover-invoke", invEx);
+                        }
+                    }
+                }
+                else if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited || e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessUnresponsive)
+                {
+                    try
+                    {
+                        if (File.Exists(_indexHtmlPath))
+                        {
+                            _activeNavId = 0;
+                            _navStage = 1;
+                            core.Navigate(new Uri(_indexHtmlPath).AbsoluteUri);
+                        }
+                    }
+                    catch (Exception reloadEx)
+                    {
+                        LogError("process-reload", reloadEx);
+                    }
                 }
             };
+            core.NavigationStarting += (s, e) =>
+            {
+                _activeNavId = e.NavigationId;
+            };
+            core.NavigationCompleted += (s, e) =>
+            {
+                if (e.IsSuccess)
+                {
+                    if (_activeNavId != 0 && e.NavigationId != _activeNavId) return;
+                    _navFallbackTimer.Stop();
+                    if (!_webReady)
+                    {
+                        _webReady = true;
+                        NativeServices.ApplyRoundedWindow(this, 8);
+                        if (_pendingShow != null)
+                        {
+                            var pending = _pendingShow;
+                            _pendingShow = null;
+                            pending();
+                        }
+                        else if (_isAutoStart)
+                        {
+                            Hide();
+                        }
+                        else
+                        {
+                            ShowPopup(false, true, true, null);
+                        }
+                    }
+                }
+                else
+                {
+                    if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled)
+                    {
+                        LogError("nav-canceled", "Ignored OperationCanceled (stage=" + _navStage + ", navId=" + e.NavigationId + ")");
+                        return;
+                    }
+                    if (_activeNavId != 0 && e.NavigationId != _activeNavId) return;
+                    LogError("nav-failed", "NavigationCompleted failed (stage=" + _navStage + "): " + e.WebErrorStatus + " http=" + e.HttpStatusCode);
+                    TryNextNavigationFallback(core);
+                }
+            };
+            _navStage = 0;
+            _activeNavId = 0;
+            _navFallbackTimer.Interval = 5000;
+            _navFallbackTimer.Start();
             core.Navigate("https://app.poptrans.local/index.html");
         }
 
@@ -779,7 +1054,14 @@ namespace PopTransLite
                     if (gen.ContainsKey("themeStyle"))
                     {
                         Color bg = ResolveThemeBackColor(JsonUtil.GetStr(gen, "themeStyle", "aurora"));
-                        Invoke((Action)(() => { if (!IsDisposed) BackColor = bg; }));
+                        Invoke((Action)(() =>
+                        {
+                            if (!IsDisposed)
+                            {
+                                BackColor = bg;
+                                if (_webView != null && !_webView.IsDisposed) _webView.DefaultBackgroundColor = bg;
+                            }
+                        }));
                     }
                     if (gen.ContainsKey("windowSize"))
                     {
@@ -807,6 +1089,10 @@ namespace PopTransLite
 
                 case "openExternal":
                     OpenExternal(JsonUtil.GetStr(payload, "url"));
+                    return new Dictionary<string, object> { { "ok", true } };
+
+                case "copyText":
+                    NativeServices.StaSetClipboardText(JsonUtil.GetStr(payload, "text"));
                     return new Dictionary<string, object> { { "ok", true } };
 
                 case "checkUpdate":

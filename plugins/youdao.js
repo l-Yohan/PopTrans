@@ -28,6 +28,19 @@ module.exports = {
   iconClass: 'youdao',
   description: '填写有道智云开放平台应用 ID (appKey) 与应用密钥，专业中英长句与词典翻译',
   requiresKey: true,
+  guide: {
+    summary: '网易有道官方 API，专业中英长句与词典翻译，新用户有体验金',
+    links: [
+      { label: '前往有道智云控制台', url: 'https://ai.youdao.com/console.s' }
+    ],
+    steps: [
+      '点击上方按钮注册/登录有道智云 AI 开放平台',
+      '在「业务指南 / 自然语言翻译」下开通「文本翻译」服务',
+      '在「应用管理 → 我的应用」创建应用（接入方式选 API）并绑定文本翻译服务',
+      '复制应用详情里的「应用 ID (appKey)」与「应用密钥」，填入下方测试并保存'
+    ],
+    tip: '记得把新创建的应用和「文本翻译」实例绑定，否则会报 108/110 错误码。'
+  },
   fields: [
     {
       key: 'appKey',

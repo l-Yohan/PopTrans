@@ -24,49 +24,137 @@ const PRESETS = {
     label: 'DeepSeek 官方',
     baseUrl: 'https://api.deepseek.com/v1',
     model: 'deepseek-chat',
-    visionModel: 'gpt-4o-mini'
+    visionModel: 'gpt-4o-mini',
+    guide: {
+      summary: '性价比极高，中英翻译与长难句语境解析表现优异',
+      links: [{ label: '获取 DeepSeek API Key', url: 'https://platform.deepseek.com/api_keys' }],
+      steps: [
+        '点击上方按钮登录 DeepSeek 开放平台',
+        '进入「API keys」页面点击「创建 API key」并复制',
+        '粘贴到下方 API Key 输入框，Base URL 与模型已自动填好',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: '新创建的 API Key 仅显示一次，请妥善保存。'
+    }
   },
   openai: {
     label: 'OpenAI (GPT)',
     baseUrl: 'https://api.openai.com/v1',
     model: 'gpt-4o-mini',
-    visionModel: 'gpt-4o-mini'
+    visionModel: 'gpt-4o-mini',
+    guide: {
+      summary: 'GPT-4o mini 翻译自然且支持视觉 OCR 识别',
+      links: [{ label: '获取 OpenAI API Key', url: 'https://platform.openai.com/api-keys' }],
+      steps: [
+        '点击上方按钮登录 OpenAI 平台（国内需配置代理）',
+        '在「API keys」中点击「Create new secret key」并复制',
+        '粘贴到下方 API Key 输入框，如需代理请在顶部填写代理地址',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: 'OpenAI API 按量计费，需在 Billing 中确保有可用余额。'
+    }
   },
   qwen: {
     label: '通义千问 (阿里云 DashScope)',
     baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
     model: 'qwen-plus',
-    visionModel: 'qwen-vl-max'
+    visionModel: 'qwen-vl-max',
+    guide: {
+      summary: '国内直连极快，新用户通常有百万 Token 免费体验额度',
+      links: [{ label: '前往阿里云百炼拿 Key', url: 'https://bailian.console.aliyun.com/' }],
+      steps: [
+        '点击上方按钮登录阿里云百炼（DashScope）控制台',
+        '在右上角头像或左侧「API-KEY」管理页创建并复制 Key',
+        '粘贴到下方 API Key 输入框，Base URL 与模型已自动填好',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: '视觉 OCR 默认使用 qwen-vl-max，可直接用于 AI 截图识别。'
+    }
   },
   zhipu: {
     label: '智谱清言 (BigModel)',
     baseUrl: 'https://open.bigmodel.cn/api/paas/v4',
     model: 'glm-4-flash',
-    visionModel: 'glm-4v-flash'
+    visionModel: 'glm-4v-flash',
+    guide: {
+      summary: '国内直连免代理，glm-4-flash / glm-4v-flash 提供免费调用额度',
+      links: [{ label: '前往智谱开放平台拿 Key', url: 'https://open.bigmodel.cn/usercenter/apikeys' }],
+      steps: [
+        '点击上方按钮注册并登录智谱 AI 开放平台',
+        '在「API Keys」页面点击「添加新的 API Key」并复制',
+        '粘贴到下方 API Key 输入框（默认已选免费模型 glm-4-flash）',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: 'glm-4-flash 与视觉模型 glm-4v-flash 均有免费额度，非常适合日常划词与截图 OCR。'
+    }
   },
   moonshot: {
     label: 'Kimi (Moonshot)',
     baseUrl: 'https://api.moonshot.cn/v1',
     model: 'moonshot-v1-8k',
-    visionModel: 'moonshot-v1-8k-vision-preview'
+    visionModel: 'moonshot-v1-8k-vision-preview',
+    guide: {
+      summary: '月之暗面官方 API，长上下文与中文润色表达自然',
+      links: [{ label: '前往 Kimi 开放平台拿 Key', url: 'https://platform.moonshot.cn/console/api-keys' }],
+      steps: [
+        '点击上方按钮登录 Moonshot AI 开放平台',
+        '在「API Key 管理」中新建并复制你的 Key',
+        '粘贴到下方 API Key 输入框，Base URL 与模型已自动填好',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: '新用户可先在控制台查看账户体验额度是否已发放。'
+    }
   },
   siliconflow: {
     label: '硅基流动 (SiliconFlow)',
     baseUrl: 'https://api.siliconflow.cn/v1',
     model: 'deepseek-ai/DeepSeek-V3',
-    visionModel: 'Qwen/Qwen2.5-VL-72B-Instruct'
+    visionModel: 'Qwen/Qwen2.5-VL-72B-Instruct',
+    guide: {
+      summary: '国内聚合推理平台，直连速度稳定，一个 Key 可调用多款开源大模型',
+      links: [{ label: '前往硅基流动拿 Key', url: 'https://cloud.siliconflow.cn/account/ak' }],
+      steps: [
+        '点击上方按钮注册并登录硅基流动控制台',
+        '在「API 密钥」页面新建并复制密钥（sk- 开头）',
+        '粘贴到下方 API Key 输入框，默认使用 DeepSeek-V3',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: '如需免费模型，可将模型名改为平台标注免费的型号。'
+    }
   },
   gemini: {
     label: 'Google Gemini (OpenAI 兼容)',
     baseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
     model: 'gemini-2.5-flash',
-    visionModel: 'gemini-2.5-flash'
+    visionModel: 'gemini-2.5-flash',
+    guide: {
+      summary: 'Google AI Studio 提供免费层级额度，翻译速度极快且支持视觉 OCR',
+      links: [{ label: '前往 Google AI Studio 拿 Key', url: 'https://aistudio.google.com/apikey' }],
+      steps: [
+        '点击上方按钮登录 Google AI Studio（国内需配置代理）',
+        '点击「Create API key」创建并复制密钥',
+        '粘贴到下方 API Key 输入框，并在顶部填写可用代理地址',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: 'Gemini 2.5 Flash 同时支持文本翻译与截图视觉识别。'
+    }
   },
   ollama: {
     label: 'Ollama 本地模型（免 Key）',
     baseUrl: 'http://127.0.0.1:11434/v1',
     model: 'qwen2.5:7b',
-    visionModel: 'llava'
+    visionModel: 'llava',
+    guide: {
+      summary: '完全离线本地运行，无需 API Key，保护隐私零费用',
+      links: [{ label: '下载 Ollama', url: 'https://ollama.com/download' }],
+      steps: [
+        '点击上方按钮下载并安装 Ollama 客户端',
+        '在终端执行 ollama run qwen2.5:7b 拉取并启动本地模型',
+        'API Key 留空即可，确认 Base URL 为 http://127.0.0.1:11434/v1',
+        '点击「测试」通过后「保存启用」'
+      ],
+      tip: '若电脑拉取了其他模型，请把「翻译模型名称」改为 ollama list 显示的名称。'
+    }
   }
 };
 
@@ -79,6 +167,7 @@ module.exports = {
   description: '填写 API Key 即可接入 DeepSeek / OpenAI / 通义千问 / 智谱 / Kimi / Gemini / 本地 Ollama，支持流式输出与 AI 视觉 OCR',
   requiresKey: true,
   presets: PRESETS,
+  guide: PRESETS.deepseek.guide,
   fields: [
     {
       key: 'preset',

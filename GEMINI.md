@@ -19,7 +19,17 @@
      3. **隐私与安全校验**：严禁将 `data/`（API Key、翻译历史、浏览器缓存等）纳入 Git 暂存区或打包进任何发布 `.zip`；
      4. 提交信息遵循 Conventional Commits 规范（例如 `chore: release v<版本号>`）；
      5. 推送 `main` 分支与独立不可变的 Git Tag `v<版本号>`，创建对应 GitHub Release 并上传 `Lite` + `Full` 两个 `.zip`（保留全部历史版本，绝不覆盖旧版）；
-     6. 发版完成后，如需同步本机正在运行的桌面端，将新版 `Full` 解压覆盖到 `dist/PopTrans/`（**务必保留其中的 `data/` 与 `resources/app/assets/poptrans.ico`**），再启动 `dist/PopTrans/PopTrans.exe --autostart`。
+     6. **同步本机桌面端与桌面快捷方式（必须执行）**：发版完成后，立即将新版 `Full` 解压覆盖到 `dist/PopTrans/`（**务必保留其中的 `data/`、`custom-plugins/` 与 `resources/app/assets/poptrans.ico`**），同步桌面快捷方式与开机自启指向最新版 `dist/PopTrans/PopTrans.exe`，再启动 `dist/PopTrans/PopTrans.exe --autostart`。
+
+## 本机桌面快捷方式始终跟随最新版规则
+
+每次发版或本地重新构建便携包后，**必须**同步更新本机桌面端，确保桌面图标始终打开最新版本：
+
+1. **停止旧进程**：终止 `dist/PopTrans/`（以及历史遗留 `dist/WinBob/`）目录下正在运行的进程（不误杀其他目录的独立副本）；
+2. **覆盖最新便携包**：将最新的 `PopTrans-v<版本号>-win-x64-full.zip` 解压覆盖至 `dist/PopTrans/`，**严格保留**其中的 `data/`、`custom-plugins/` 与 `resources/app/assets/poptrans.ico`；
+3. **更新桌面快捷方式**：确保 `%USERPROFILE%\Desktop\PopTrans.lnk` 指向 `dist/PopTrans/PopTrans.exe`（工作目录 `dist/PopTrans`，图标 `dist/PopTrans/resources/app/assets/poptrans.ico,0`），并清理历史遗留的 `Desktop\WinBob.lnk`；
+4. **更新开机自启项**：确保 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 中的 `PopTrans` 指向 `"<仓库路径>\dist\PopTrans\PopTrans.exe" --autostart`，并移除历史遗留的 `WinBob` 启动项；
+5. **重启并验证**：启动 `dist/PopTrans/PopTrans.exe --autostart`，确认 `PopTrans.exe` 与 `PopTransHelper.exe` 均已在运行且版本为最新。
 
 3. **例外情况**：
    - 仅当用户明确指示「只推源码 / 临时开发分支，不发 Release」时，才允许仅执行普通 `git push`，且仍必须确保不提交 `data/`、`dist/`、`bin/`。

@@ -22,9 +22,10 @@ namespace PopTransLite
     {
         static HttpHelper()
         {
+            try { ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12; } catch { }
+            try { ServicePointManager.SecurityProtocol |= (SecurityProtocolType)12288; } catch { }
             try
             {
-                ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072 | (SecurityProtocolType)12288 | SecurityProtocolType.Tls12;
                 ServicePointManager.DefaultConnectionLimit = 32;
                 ServicePointManager.Expect100Continue = false;
             }
@@ -131,18 +132,123 @@ namespace PopTransLite
         static string _bingIg = "", _bingKey = "", _bingToken = "", _bingCookie = "";
         static long _bingExpireAt = 0;
 
+        static Dictionary<string, object> GuideLink(string label, string url)
+        {
+            return new Dictionary<string, object> { { "label", label }, { "url", url } };
+        }
+
+        static Dictionary<string, object> Guide(string summary, object[] links, string[] steps, string tip = "")
+        {
+            var d = new Dictionary<string, object>
+            {
+                { "summary", summary },
+                { "links", links ?? new object[0] },
+                { "steps", steps ?? new string[0] }
+            };
+            if (!string.IsNullOrEmpty(tip)) d["tip"] = tip;
+            return d;
+        }
+
         public static Dictionary<string, object> AiPresets()
         {
             return new Dictionary<string, object>
             {
-                { "deepseek", new Dictionary<string, object> { { "label", "DeepSeek 官方" }, { "baseUrl", "https://api.deepseek.com/v1" }, { "model", "deepseek-chat" }, { "visionModel", "gpt-4o-mini" } } },
-                { "openai", new Dictionary<string, object> { { "label", "OpenAI (GPT)" }, { "baseUrl", "https://api.openai.com/v1" }, { "model", "gpt-4o-mini" }, { "visionModel", "gpt-4o-mini" } } },
-                { "qwen", new Dictionary<string, object> { { "label", "通义千问 (阿里云 DashScope)" }, { "baseUrl", "https://dashscope.aliyuncs.com/compatible-mode/v1" }, { "model", "qwen-plus" }, { "visionModel", "qwen-vl-max" } } },
-                { "zhipu", new Dictionary<string, object> { { "label", "智谱清言 (BigModel)" }, { "baseUrl", "https://open.bigmodel.cn/api/paas/v4" }, { "model", "glm-4-flash" }, { "visionModel", "glm-4v-flash" } } },
-                { "moonshot", new Dictionary<string, object> { { "label", "Kimi (Moonshot)" }, { "baseUrl", "https://api.moonshot.cn/v1" }, { "model", "moonshot-v1-8k" }, { "visionModel", "moonshot-v1-8k-vision-preview" } } },
-                { "siliconflow", new Dictionary<string, object> { { "label", "硅基流动 (SiliconFlow)" }, { "baseUrl", "https://api.siliconflow.cn/v1" }, { "model", "deepseek-ai/DeepSeek-V3" }, { "visionModel", "Qwen/Qwen2.5-VL-72B-Instruct" } } },
-                { "gemini", new Dictionary<string, object> { { "label", "Google Gemini (OpenAI 兼容)" }, { "baseUrl", "https://generativelanguage.googleapis.com/v1beta/openai" }, { "model", "gemini-2.5-flash" }, { "visionModel", "gemini-2.5-flash" } } },
-                { "ollama", new Dictionary<string, object> { { "label", "Ollama 本地模型（免 Key）" }, { "baseUrl", "http://127.0.0.1:11434/v1" }, { "model", "qwen2.5:7b" }, { "visionModel", "llava" } } }
+                { "deepseek", new Dictionary<string, object> {
+                    { "label", "DeepSeek 官方" }, { "baseUrl", "https://api.deepseek.com/v1" }, { "model", "deepseek-chat" }, { "visionModel", "gpt-4o-mini" },
+                    { "guide", Guide("性价比极高，中英翻译与长难句语境解析表现优异",
+                        new object[] { GuideLink("获取 DeepSeek API Key", "https://platform.deepseek.com/api_keys") },
+                        new[] {
+                            "点击上方按钮登录 DeepSeek 开放平台",
+                            "进入「API keys」页面点击「创建 API key」并复制",
+                            "粘贴到下方 API Key 输入框，Base URL 与模型已自动填好",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "新创建的 API Key 仅显示一次，请妥善保存。") }
+                } },
+                { "openai", new Dictionary<string, object> {
+                    { "label", "OpenAI (GPT)" }, { "baseUrl", "https://api.openai.com/v1" }, { "model", "gpt-4o-mini" }, { "visionModel", "gpt-4o-mini" },
+                    { "guide", Guide("GPT-4o mini 翻译自然且支持视觉 OCR 识别",
+                        new object[] { GuideLink("获取 OpenAI API Key", "https://platform.openai.com/api-keys") },
+                        new[] {
+                            "点击上方按钮登录 OpenAI 平台（国内需配置代理）",
+                            "在「API keys」中点击「Create new secret key」并复制",
+                            "粘贴到下方 API Key 输入框，如需代理请在顶部填写代理地址",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "OpenAI API 按量计费，需在 Billing 中确保有可用余额。") }
+                } },
+                { "qwen", new Dictionary<string, object> {
+                    { "label", "通义千问 (阿里云 DashScope)" }, { "baseUrl", "https://dashscope.aliyuncs.com/compatible-mode/v1" }, { "model", "qwen-plus" }, { "visionModel", "qwen-vl-max" },
+                    { "guide", Guide("国内直连极快，新用户通常有百万 Token 免费体验额度",
+                        new object[] { GuideLink("前往阿里云百炼拿 Key", "https://bailian.console.aliyun.com/") },
+                        new[] {
+                            "点击上方按钮登录阿里云百炼（DashScope）控制台",
+                            "在右上角头像或左侧「API-KEY」管理页创建并复制 Key",
+                            "粘贴到下方 API Key 输入框，Base URL 与模型已自动填好",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "视觉 OCR 默认使用 qwen-vl-max，可直接用于 AI 截图识别。") }
+                } },
+                { "zhipu", new Dictionary<string, object> {
+                    { "label", "智谱清言 (BigModel)" }, { "baseUrl", "https://open.bigmodel.cn/api/paas/v4" }, { "model", "glm-4-flash" }, { "visionModel", "glm-4v-flash" },
+                    { "guide", Guide("国内直连免代理，glm-4-flash / glm-4v-flash 提供免费调用额度",
+                        new object[] { GuideLink("前往智谱开放平台拿 Key", "https://open.bigmodel.cn/usercenter/apikeys") },
+                        new[] {
+                            "点击上方按钮注册并登录智谱 AI 开放平台",
+                            "在「API Keys」页面点击「添加新的 API Key」并复制",
+                            "粘贴到下方 API Key 输入框（默认已选免费模型 glm-4-flash）",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "glm-4-flash 与视觉模型 glm-4v-flash 均有免费额度，非常适合日常划词与截图 OCR。") }
+                } },
+                { "moonshot", new Dictionary<string, object> {
+                    { "label", "Kimi (Moonshot)" }, { "baseUrl", "https://api.moonshot.cn/v1" }, { "model", "moonshot-v1-8k" }, { "visionModel", "moonshot-v1-8k-vision-preview" },
+                    { "guide", Guide("月之暗面官方 API，长上下文与中文润色表达自然",
+                        new object[] { GuideLink("前往 Kimi 开放平台拿 Key", "https://platform.moonshot.cn/console/api-keys") },
+                        new[] {
+                            "点击上方按钮登录 Moonshot AI 开放平台",
+                            "在「API Key 管理」中新建并复制你的 Key",
+                            "粘贴到下方 API Key 输入框，Base URL 与模型已自动填好",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "新用户可先在控制台查看账户体验额度是否已发放。") }
+                } },
+                { "siliconflow", new Dictionary<string, object> {
+                    { "label", "硅基流动 (SiliconFlow)" }, { "baseUrl", "https://api.siliconflow.cn/v1" }, { "model", "deepseek-ai/DeepSeek-V3" }, { "visionModel", "Qwen/Qwen2.5-VL-72B-Instruct" },
+                    { "guide", Guide("国内聚合推理平台，直连速度稳定，一个 Key 可调用多款开源大模型",
+                        new object[] { GuideLink("前往硅基流动拿 Key", "https://cloud.siliconflow.cn/account/ak") },
+                        new[] {
+                            "点击上方按钮注册并登录硅基流动控制台",
+                            "在「API 密钥」页面新建并复制密钥（sk- 开头）",
+                            "粘贴到下方 API Key 输入框，默认使用 DeepSeek-V3",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "如需免费模型，可将模型名改为平台标注免费的型号。") }
+                } },
+                { "gemini", new Dictionary<string, object> {
+                    { "label", "Google Gemini (OpenAI 兼容)" }, { "baseUrl", "https://generativelanguage.googleapis.com/v1beta/openai" }, { "model", "gemini-2.5-flash" }, { "visionModel", "gemini-2.5-flash" },
+                    { "guide", Guide("Google AI Studio 提供免费层级额度，翻译速度极快且支持视觉 OCR",
+                        new object[] { GuideLink("前往 Google AI Studio 拿 Key", "https://aistudio.google.com/apikey") },
+                        new[] {
+                            "点击上方按钮登录 Google AI Studio（国内需配置代理）",
+                            "点击「Create API key」创建并复制密钥",
+                            "粘贴到下方 API Key 输入框，并在顶部填写可用代理地址",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "Gemini 2.5 Flash 同时支持文本翻译与截图视觉识别。") }
+                } },
+                { "ollama", new Dictionary<string, object> {
+                    { "label", "Ollama 本地模型（免 Key）" }, { "baseUrl", "http://127.0.0.1:11434/v1" }, { "model", "qwen2.5:7b" }, { "visionModel", "llava" },
+                    { "guide", Guide("完全离线本地运行，无需 API Key，保护隐私零费用",
+                        new object[] { GuideLink("下载 Ollama", "https://ollama.com/download") },
+                        new[] {
+                            "点击上方按钮下载并安装 Ollama 客户端",
+                            "在终端执行 ollama run qwen2.5:7b 拉取并启动本地模型",
+                            "API Key 留空即可，确认 Base URL 为 http://127.0.0.1:11434/v1",
+                            "点击「测试」通过后「保存启用」"
+                        },
+                        "若电脑拉取了其他模型，请把「翻译模型名称」改为 ollama list 显示的名称。") }
+                } }
             };
         }
 
@@ -177,6 +283,7 @@ namespace PopTransLite
                     { "id", "ai_llm" }, { "name", "AI 语境翻译 (大模型)" }, { "badge", "AppKey · 流式" }, { "iconText", "AI" }, { "iconClass", "ai" },
                     { "description", "填写 API Key 即可接入 DeepSeek / OpenAI / 通义千问 / 智谱 / Kimi / Gemini / 本地 Ollama，支持流式输出与 AI 视觉 OCR" },
                     { "requiresKey", true }, { "wordOnly", false }, { "presets", presets },
+                    { "guide", ((Dictionary<string, object>)presets["deepseek"])["guide"] },
                     { "fields", new object[] {
                         Field("preset", "快速选择厂商预设", "preset", "", presetOpts),
                         Field("apiKey", "API Key (AppKey)", "password", "sk-xxxxxxxxxxxxxxxxxxxx（Ollama 本地可留空）"),
@@ -194,24 +301,62 @@ namespace PopTransLite
                     { "id", "google_free" }, { "name", "Google 翻译" }, { "badge", "免 Key · 多语种" }, { "iconText", "G" }, { "iconClass", "google" },
                     { "description", "无需 AppKey，覆盖 130+ 语种（如网络受限可在插件顶部配置代理或自定义域名）" },
                     { "requiresKey", false }, { "wordOnly", false },
+                    { "guide", Guide("免 Key 开箱即用，支持 130+ 语种",
+                        new object[0],
+                        new[] {
+                            "默认无需填写任何配置，直接打开右上角开关即可使用",
+                            "如遇国内直连超时，可在插件页顶部「全局代理」填入本地代理地址（如 http://127.0.0.1:7890）",
+                            "或者在此填入可用的 Google 翻译反代域名后点「测试」并「保存启用」"
+                        },
+                        "接口域名仅填主机名（如 translate.googleapis.com），无需带 https://。") },
                     { "fields", new object[] { Field("mirrorHost", "接口域名（可选）", "text", "translate.googleapis.com") } }
                 },
                 new Dictionary<string, object> {
                     { "id", "niutrans" }, { "name", "小牛翻译 (NiuTrans)" }, { "badge", "API Key · 20万/天免费" }, { "iconText", "牛" }, { "iconClass", "niutrans" },
                     { "description", "国内高口碑翻译引擎，支持 450+ 语种，每天 20 万字符免费额度" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("支持 450+ 语种，每天 20 万字符免费额度，注册简单",
+                        new object[] { GuideLink("前往小牛开放平台拿 Key", "https://niutrans.com/") },
+                        new[] {
+                            "点击上方按钮注册并登录小牛翻译开放平台",
+                            "进入右上角「控制台」→「个人中心 / API 应用」",
+                            "在「文本翻译 API」栏查看并复制你的 API KEY",
+                            "粘贴到下方输入框，点「测试」通过后「保存启用」"
+                        },
+                        "免费版每天有 20 万字符额度，个人日常划词完全够用。") },
                     { "fields", new object[] { Field("apiKey", "小牛 API Key", "password", "在 niutrans.com 控制台获取") } }
                 },
                 new Dictionary<string, object> {
                     { "id", "caiyun" }, { "name", "彩云小译 (Caiyun)" }, { "badge", "Token · 中英日地道" }, { "iconText", "彩" }, { "iconClass", "caiyun" },
                     { "description", "经典必装翻译引擎，中/英/日互译流畅自然，国内直连极快" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("中/英/日互译流畅自然，国内直连极快",
+                        new object[] { GuideLink("前往彩云控制台拿 Token", "https://dashboard.caiyunapp.com/") },
+                        new[] {
+                            "点击上方按钮注册并登录彩云科技开放平台，按提示完成开发者信息填写",
+                            "在应用管理中创建应用，类型选择「彩云小译 API」",
+                            "在左侧「我的令牌 / 令牌列表」中复制你的 Token",
+                            "粘贴到下方「彩云小译 Token」输入框，点「测试」通过后「保存启用」"
+                        },
+                        "彩云小译目前仅支持中、英、日互译。") },
                     { "fields", new object[] { Field("token", "彩云小译 Token", "password", "在 dashboard.caiyunapp.com 获取") } }
                 },
                 new Dictionary<string, object> {
                     { "id", "tencent" }, { "name", "腾讯翻译君 (TMT)" }, { "badge", "SecretId/Key · 500万/月" }, { "iconText", "腾" }, { "iconClass", "tencent" },
                     { "description", "腾讯云机器翻译官方 API，每月 500 万字符免费额度，响应极快" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("每月 500 万字符免费额度，响应极快（需先开通服务再拿密钥）",
+                        new object[] {
+                            GuideLink("1. 开通机器翻译", "https://console.cloud.tencent.com/tmt"),
+                            GuideLink("2. 获取 API 密钥", "https://console.cloud.tencent.com/cam/capi")
+                        },
+                        new[] {
+                            "登录腾讯云并完成个人实名认证",
+                            "点上方「1. 开通机器翻译」，勾选协议免费开通文本翻译服务",
+                            "点上方「2. 获取 API 密钥」，新建密钥并复制 SecretId 与 SecretKey（推荐用授予 QcloudTMTFullAccess 权限的子账号）",
+                            "粘贴到下方对应输入框，地域默认 ap-beijing 即可，点「测试」通过后「保存启用」"
+                        },
+                        "超出每月 500 万免费额度后按量计费，可在控制台设置额度告警。") },
                     { "fields", new object[] {
                         Field("secretId", "SecretId", "text", "在腾讯云访问管理 API 密钥处获取"),
                         Field("secretKey", "SecretKey", "password", "填写你的 SecretKey"),
@@ -222,6 +367,18 @@ namespace PopTransLite
                     { "id", "volcengine" }, { "name", "火山翻译 (字节跳动)" }, { "badge", "AK/SK · 200万/月" }, { "iconText", "火" }, { "iconClass", "volc" },
                     { "description", "字节跳动火山引擎机器翻译，每月 200 万字符免费额度，译文质量口碑极高" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("字节跳动出品，每月 200 万字符免费额度，译文质量口碑极高",
+                        new object[] {
+                            GuideLink("1. 开通机器翻译", "https://console.volcengine.com/translate"),
+                            GuideLink("2. 获取 API 密钥", "https://console.volcengine.com/iam/keymanage/")
+                        },
+                        new[] {
+                            "注册并登录火山引擎，完成个人实名认证",
+                            "点上方「1. 开通机器翻译」，进入服务页点击「立即开通」",
+                            "点上方「2. 获取 API 密钥」（或新建拥有 TranslateFullAccess 权限的子用户），新建并复制 Access Key ID 与 Secret Access Key",
+                            "填入下方输入框，点「测试」通过后「保存启用」"
+                        },
+                        "Secret Access Key 创建后请及时妥善保存。") },
                     { "fields", new object[] {
                         Field("accessKeyId", "Access Key ID", "text", "在火山引擎密钥管理获取"),
                         Field("secretAccessKey", "Secret Access Key", "password", "填写你的 Secret Access Key")
@@ -231,6 +388,18 @@ namespace PopTransLite
                     { "id", "aliyun" }, { "name", "阿里云机器翻译" }, { "badge", "AK/SK · 100万/月" }, { "iconText", "阿" }, { "iconClass", "aliyun" },
                     { "description", "阿里云机器翻译通用版，每月 100 万字符免费额度，电商与技术文档表现出色" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("每月 100 万字符免费额度，电商与技术文档表现出色",
+                        new object[] {
+                            GuideLink("1. 开通机器翻译", "https://mt.console.aliyun.com/basic"),
+                            GuideLink("2. 获取 AccessKey", "https://ram.console.aliyun.com/manage/ak")
+                        },
+                        new[] {
+                            "登录阿里云并完成实名认证",
+                            "点上方「1. 开通机器翻译」，免费开通「机器翻译通用版」",
+                            "点上方「2. 获取 AccessKey」，创建并复制 AccessKey ID 与 AccessKey Secret（推荐用授予 AliyunMTFullAccess 的 RAM 子用户）",
+                            "粘贴到下方输入框，点「测试」通过后「保存启用」"
+                        },
+                        "AccessKey Secret 仅在创建时显示一次，请注意保存。") },
                     { "fields", new object[] {
                         Field("accessKeyId", "AccessKey ID", "text", "在阿里云 RAM 控制台获取"),
                         Field("accessKeySecret", "AccessKey Secret", "password", "填写你的 AccessKey Secret")
@@ -240,6 +409,15 @@ namespace PopTransLite
                     { "id", "deepl" }, { "name", "DeepL 翻译" }, { "badge", "AppKey / DeepLX" }, { "iconText", "DL" }, { "iconClass", "deepl" },
                     { "description", "填写 DeepL 官方 API Key（支持免费版 :fx 与 Pro 版），或填写自建 DeepLX 接口地址" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("欧美语系译文质量标杆，Free 版每月 50 万字符免费，也支持自建 DeepLX",
+                        new object[] { GuideLink("前往 DeepL 获取 Auth Key", "https://www.deepl.com/your-account/keys") },
+                        new[] {
+                            "点击上方按钮登录 DeepL 账号并订阅「DeepL API Free」（需绑定验证卡，免费额度内不扣费）",
+                            "在「API Keys & Limits」页面复制以 :fx 结尾的 Auth Key",
+                            "粘贴到下方 Auth Key 输入框（自定义 DeepLX 地址留空即走官方）",
+                            "如直连超时可在插件页顶部配置代理，点「测试」通过后「保存启用」"
+                        },
+                        "如果你有自建或第三方 DeepLX 接口，直接填「自定义 DeepLX 地址」即可免官方 Key。") },
                     { "fields", new object[] {
                         Field("apiKey", "DeepL Auth Key", "password", "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx:fx"),
                         Field("customUrl", "自定义 DeepLX 地址（可选，留空走官方）", "text", "例如 http://127.0.0.1:1188/translate")
@@ -249,6 +427,15 @@ namespace PopTransLite
                     { "id", "baidu" }, { "name", "百度翻译 API" }, { "badge", "AppID + 密钥" }, { "iconText", "百" }, { "iconClass", "baidu" },
                     { "description", "填写百度翻译开放平台 APP ID 与密钥（每月免费 100 万字符，国内极速稳定）" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("实名认证后每月 100 万字符免费额度（标准版），国内极速稳定",
+                        new object[] { GuideLink("前往百度翻译开放平台", "https://api.fanyi.baidu.com/") },
+                        new[] {
+                            "点击上方按钮注册/登录百度翻译开放平台并完成开发者认证",
+                            "点击「立即使用」开通「通用文本翻译 API」",
+                            "进入「管理控制台」→「开发者信息」，复制 APP ID 和密钥",
+                            "填入下方两个输入框，点「测试」通过后「保存启用」"
+                        },
+                        "完成个人认证（免费）后，免费额度可从每月 5 万提升至 100 万字符。") },
                     { "fields", new object[] {
                         Field("appId", "APP ID", "text", "在 fanyi-api.baidu.com 获取"),
                         Field("appKey", "密钥 (Secret Key)", "password", "填写你的百度翻译密钥")
@@ -258,6 +445,15 @@ namespace PopTransLite
                     { "id", "youdao" }, { "name", "有道智云翻译" }, { "badge", "appKey + 密钥" }, { "iconText", "有" }, { "iconClass", "youdao" },
                     { "description", "填写有道智云开放平台应用 ID (appKey) 与应用密钥，专业中英长句与词典翻译" },
                     { "requiresKey", true }, { "wordOnly", false },
+                    { "guide", Guide("网易有道官方 API，专业中英长句与词典翻译，新用户有体验金",
+                        new object[] { GuideLink("前往有道智云控制台", "https://ai.youdao.com/console.s") },
+                        new[] {
+                            "点击上方按钮注册/登录有道智云 AI 开放平台",
+                            "在「业务指南 / 自然语言翻译」下开通「文本翻译」服务",
+                            "在「应用管理 → 我的应用」创建应用（接入方式选 API）并绑定文本翻译服务",
+                            "复制应用详情里的「应用 ID (appKey)」与「应用密钥」，填入下方测试并保存"
+                        },
+                        "记得把新创建的应用和「文本翻译」实例绑定，否则会报 108/110 错误码。") },
                     { "fields", new object[] {
                         Field("appKey", "应用 ID (appKey)", "text", "在 ai.youdao.com 获取"),
                         Field("appSecret", "应用密钥 (appSecret)", "password", "填写你的有道智云应用密钥")

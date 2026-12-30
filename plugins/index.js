@@ -101,6 +101,7 @@ function getPluginsMetadata(pluginOrder) {
     isCustom: Boolean(p.isCustom),
     fileName: p.fileName || '',
     presets: p.presets || null,
+    guide: p.guide || null,
     fields: p.fields || []
   }));
 }

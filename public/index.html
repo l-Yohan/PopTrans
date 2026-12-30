@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PopTrans — 极速划词与截图 OCR 翻译器</title>
+  <link rel="icon" type="image/png" href="/assets/icon.png" />
   <style>
     /* =========================================================
        7 Built-in Liquid Droplet Glass & Minimalist Theme Presets (Zero-Lag GPU)
@@ -443,10 +444,6 @@
     [data-theme-style="pure-white"] .mode-strip {
       background: #fafafa;
       border-bottom: 1px solid #e4e4e7;
-    }
-    [data-theme-style="pure-white"] .brand-logo {
-      background: linear-gradient(145deg, #27272a 0%, #18181b 100%);
-      box-shadow: none;
     }
     [data-theme-style="pure-white"] .source-dock {
       background: #ffffff;
@@ -997,7 +994,6 @@
       --kbd-border: #333333;
       --live-pulse-color: #EAEAEA;
     }
-    [data-theme-style="oled-pitch"] .brand-logo,
     [data-theme-style="oled-pitch"] .engine-icon.ai,
     [data-theme-style="oled-pitch"] .translate-cta {
       color: #0A0A0A;
@@ -1070,7 +1066,6 @@
       background: var(--header-bg);
       border-bottom: 1px solid var(--divider);
     }
-    [data-theme-kind="modern"] .brand-logo { box-shadow: none; }
     [data-theme-kind="modern"] .live-pulse {
       background: var(--live-pulse-color, #10b981);
       box-shadow: none;
@@ -1303,11 +1298,12 @@
 
     .brand-group { display: flex; align-items: center; gap: 7px; }
     .brand-logo {
-      width: 21px; height: 21px; border-radius: 7px; background: var(--accent-grad);
-      display: flex; align-items: center; justify-content: center; color: #fff;
-      box-shadow: 0 3px 10px -2px rgba(37, 99, 235, 0.42), inset 0 1px 1px rgba(255, 255, 255, 0.55);
+      width: 22px; height: 22px; border-radius: 7px; background: transparent;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: none;
       flex-shrink: 0;
     }
+    .brand-logo svg { display: block; width: 22px; height: 22px; }
     .brand-title { font-size: 13px; font-weight: 720; letter-spacing: -0.01em; }
     .live-pulse { width: 6px; height: 6px; border-radius: 50%; background: #10b981; box-shadow: 0 0 0 2.5px rgba(16, 185, 129, 0.28); }
     .live-pulse.busy { background: var(--accent); }
@@ -1709,6 +1705,133 @@
     .preset-chip { border: 1px solid var(--glass-border-subtle); background: var(--pill-bg); color: var(--text-primary); font-family: inherit; font-size: 10.5px; font-weight: 580; padding: 3px 8px; border-radius: 999px; cursor: pointer; }
     .preset-chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-text); }
 
+    .plugin-guide-slot:empty { display: none; }
+    .plugin-guide {
+      border-radius: 10px;
+      background: var(--glass-card-bg);
+      border: 1px solid var(--glass-border-subtle);
+      padding: 8px 9.5px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .plugin-guide-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .plugin-guide-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 4.5px;
+      font-size: 11px;
+      font-weight: 660;
+      color: var(--text-primary);
+      min-width: 0;
+    }
+    .plugin-guide-title svg { color: var(--accent-text); flex-shrink: 0; }
+    .plugin-guide-title span {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .guide-toggle-btn {
+      border: 1px solid var(--glass-border-subtle);
+      background: var(--pill-bg);
+      color: var(--text-secondary);
+      font-family: inherit;
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .guide-toggle-btn:hover { background: var(--pill-hover); color: var(--accent-text); border-color: var(--accent); }
+    .guide-toggle-btn svg { transition: transform 0.16s ease; }
+    .plugin-guide.open .guide-toggle-btn svg { transform: rotate(180deg); }
+    .plugin-guide-summary {
+      font-size: 10.5px;
+      color: var(--text-secondary);
+      line-height: 1.45;
+    }
+    .plugin-guide-links {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .guide-link-btn {
+      border: 1px solid var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent-text);
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 620;
+      padding: 3.5px 9px;
+      border-radius: 999px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      transition: filter 0.14s ease, transform 0.12s ease;
+    }
+    .guide-link-btn:hover { filter: brightness(1.06); }
+    .guide-link-btn:active { transform: scale(0.98); }
+    .plugin-guide-body {
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      padding-top: 6px;
+      border-top: 1px dashed var(--divider);
+    }
+    .plugin-guide.open .plugin-guide-body { display: flex; }
+    .plugin-guide-steps {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 4.5px;
+    }
+    .plugin-guide-steps li {
+      display: flex;
+      align-items: flex-start;
+      gap: 6px;
+      font-size: 10.5px;
+      line-height: 1.48;
+      color: var(--text-primary);
+      user-select: text;
+    }
+    .guide-step-num {
+      width: 15px;
+      height: 15px;
+      border-radius: 50%;
+      background: var(--accent-soft);
+      border: 1px solid var(--accent);
+      color: var(--accent-text);
+      font-size: 9.5px;
+      font-weight: 700;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+    .plugin-guide-tip {
+      font-size: 10px;
+      color: var(--text-secondary);
+      background: var(--surface-subtle);
+      padding: 4.5px 7.5px;
+      border-radius: 7px;
+      line-height: 1.45;
+      user-select: text;
+    }
+
     .form-actions { display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap; }
     .test-result { font-size: 10.5px; flex: 1; min-width: 110px; line-height: 1.38; }
     .test-result.ok { color: var(--badge-green-text); }
@@ -1796,8 +1919,37 @@
       <header class="win-titlebar" id="windowDragHandle">
         <div class="brand-group">
           <div class="brand-logo" aria-hidden="true">
-            <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+            <svg width="22" height="22" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <linearGradient id="ptBgGrad" x1="6" y1="4" x2="58" y2="60" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#2563EB"/>
+                  <stop offset="52%" stop-color="#0EA5E9"/>
+                  <stop offset="100%" stop-color="#06B6D4"/>
+                </linearGradient>
+                <linearGradient id="ptAGrad" x1="16" y1="30" x2="30" y2="47" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#2563EB"/>
+                  <stop offset="100%" stop-color="#06B6D4"/>
+                </linearGradient>
+                <linearGradient id="ptBackBubble" x1="28" y1="14" x2="56" y2="42" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="rgba(255,255,255,0.44)"/>
+                  <stop offset="100%" stop-color="rgba(255,255,255,0.22)"/>
+                </linearGradient>
+                <filter id="ptCardShadow" x="5" y="21" width="38" height="36" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+                  <feDropShadow dx="0" dy="1.5" stdDeviation="1.6" flood-color="#0F172A" flood-opacity="0.18"/>
+                </filter>
+              </defs>
+              <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#ptBgGrad)"/>
+              <rect x="1.75" y="1.75" width="60.5" height="60.5" rx="15.25" stroke="rgba(255,255,255,0.28)" stroke-width="1.5"/>
+              <!-- Back frosted bubble -->
+              <path d="M32 14H48C52.418 14 56 17.582 56 22V31C56 35.418 52.418 39 48 39H43.5L38 43.2C37.25 43.77 36.2 43.23 36.2 42.3V39H32C27.582 39 24 35.418 24 31V22C24 17.582 27.582 14 32 14Z" fill="url(#ptBackBubble)" stroke="rgba(255,255,255,0.52)" stroke-width="1.1"/>
+              <rect x="31" y="21.5" width="17" height="3.2" rx="1.6" fill="rgba(255,255,255,0.88)"/>
+              <rect x="31" y="27.8" width="11" height="3.2" rx="1.6" fill="rgba(255,255,255,0.72)"/>
+              <!-- Front white bubble with geometric A + sparkle -->
+              <g filter="url(#ptCardShadow)">
+                <path d="M16 25H31C35.418 25 39 28.582 39 33V41C39 45.418 35.418 49 31 49H20.5L14.3 53.3C13.52 53.85 12.45 53.29 12.45 52.34V48.1C9.8 46.8 8 44.1 8 41V33C8 28.582 11.582 25 16 25Z" fill="#FFFFFF"/>
+              </g>
+              <path d="M21.2 30.8H24.2L29.1 44H25.7L24.75 41.2H20.55L19.6 44H16.25L21.2 30.8ZM21.45 38.5H23.85L22.65 34.7L21.45 38.5Z" fill="url(#ptAGrad)"/>
+              <path d="M31.6 29.2L32.45 31.65L34.9 32.5L32.45 33.35L31.6 35.8L30.75 33.35L28.3 32.5L30.75 31.65L31.6 29.2Z" fill="#0EA5E9"/>
             </svg>
           </div>
           <span class="brand-title">PopTrans</span>
@@ -1943,8 +2095,8 @@
       <aside class="drawer-panel" id="pluginsDrawer">
         <div class="drawer-header">
           <div class="drawer-title" style="display:flex; align-items:center; gap:6px;">
-            <span>PopTrans 设置中心</span>
-            <span class="brand-badge" id="appVersionBadge">v3.0.1</span>
+            <span>设置中心</span>
+            <span class="brand-badge" id="appVersionBadge">v3.1.0</span>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <button class="cfg-toggle-btn" id="reloadPluginsBtn" title="重新扫描外部自定义插件目录">刷新插件</button>
@@ -2117,7 +2269,7 @@
     let appConfig = null;
     let appHistory = [];
     let defaultShortcuts = {};
-    let appVersion = '3.0.1';
+    let appVersion = '3.1.0';
     let appReleasesUrl = 'https://github.com/l-Yohan/PopTrans/releases';
     let customPluginDir = '';
     let currentSettingsTab = 'plugins';
@@ -3265,7 +3417,7 @@
           </div>
         </div>
         <div class="guide-card" id="pluginSummaryBar" style="padding:7px 10px; font-size:10.5px; color:var(--text-secondary);">
-          已启用 <strong id="enabledPluginsCounter">${enabledTotal}</strong> / ${appPlugins.length} 个引擎 · 点击卡片可展开配置 AppKey，拖拽或点 <strong>↑ ↓</strong> 调整顺序。
+          已启用 <strong id="enabledPluginsCounter">${enabledTotal}</strong> / ${appPlugins.length} 个引擎 · 点击「配置」查看各平台注册拿 Key 教程与直达入口，拖拽或点 <strong>↑ ↓</strong> 调整顺序。
         </div>
       `;
 
@@ -3312,6 +3464,32 @@
 
       container.innerHTML = html;
       updatePluginPaneOrderButtons();
+
+      if (!container.dataset.guideDelegated) {
+        container.dataset.guideDelegated = '1';
+        container.addEventListener('click', (e) => {
+          const linkBtn = e.target.closest('[data-external-url]');
+          if (linkBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            if (openExternalUrl(linkBtn.dataset.externalUrl)) {
+              showToast('已在浏览器中打开官方页面');
+            }
+            return;
+          }
+          const toggleBtn = e.target.closest('[data-toggle-guide]');
+          if (toggleBtn) {
+            e.preventDefault();
+            e.stopPropagation();
+            const guideEl = toggleBtn.closest('.plugin-guide');
+            if (!guideEl) return;
+            const isOpen = guideEl.classList.toggle('open');
+            const labelEl = toggleBtn.querySelector('[data-guide-toggle-label]');
+            if (labelEl) labelEl.textContent = isOpen ? '收起教程' : '查看教程';
+            toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+          }
+        });
+      }
 
       container.querySelectorAll('[data-plugin-move]').forEach(btn => {
         btn.addEventListener('click', (e) => {
@@ -3417,6 +3595,14 @@
           const setF = (k, v) => { const el = form.querySelector(`[data-field-key="${k}"]`); if (el) el.value = v; };
           setF('baseUrl', preset.baseUrl); setF('model', preset.model); setF('visionModel', preset.visionModel);
           form.dataset.selectedPreset = presetKey;
+          const guideSlot = form.querySelector(`[data-guide-slot="${pid}"]`);
+          if (guideSlot) {
+            const pluginObj = appPlugins.find(x => x.id === pid);
+            const cfgObj = appConfig?.plugins?.[pid] || {};
+            const wasOpen = Boolean(guideSlot.querySelector('.plugin-guide.open'));
+            const keepOpen = wasOpen || (pluginObj && pluginObj.requiresKey && !isPluginKeyConfigured(pluginObj, cfgObj));
+            guideSlot.innerHTML = buildPluginGuideHtml(pluginObj, cfgObj, presetKey, keepOpen);
+          }
           showToast(`已应用「${preset.label}」预设`);
         });
       });
@@ -3694,15 +3880,92 @@
       return out;
     }
 
+    function openExternalUrl(url) {
+      const target = String(url || '').trim();
+      if (!/^https?:\/\//i.test(target)) return false;
+      if (IS_DESKTOP && window.poptrans && window.poptrans.openExternal) {
+        window.poptrans.openExternal(target);
+      } else {
+        window.open(target, '_blank', 'noopener,noreferrer');
+      }
+      return true;
+    }
+
+    function resolvePluginGuide(plugin, cfg, overridePresetKey = '') {
+      if (!plugin) return null;
+      if (plugin.presets) {
+        const presetKey = overridePresetKey || (cfg && cfg.preset) || 'deepseek';
+        const preset = plugin.presets[presetKey] || plugin.presets.deepseek || Object.values(plugin.presets)[0];
+        if (preset && preset.guide) {
+          return { guide: preset.guide, title: `${preset.label} 配置引导` };
+        }
+      }
+      if (plugin.guide) {
+        return { guide: plugin.guide, title: plugin.requiresKey ? '获取 Key 与配置教程' : '使用说明与排查' };
+      }
+      return null;
+    }
+
+    function buildPluginGuideHtml(plugin, cfg, overridePresetKey = '', forceOpen = undefined) {
+      const resolved = resolvePluginGuide(plugin, cfg, overridePresetKey);
+      if (!resolved || !resolved.guide) return '';
+      const { guide, title } = resolved;
+      const links = Array.isArray(guide.links) ? guide.links.filter(l => l && /^https?:\/\//i.test(String(l.url || ''))) : [];
+      const steps = Array.isArray(guide.steps) ? guide.steps.filter(Boolean) : [];
+      const hasBody = steps.length > 0 || Boolean(guide.tip);
+      const isOpen = typeof forceOpen === 'boolean'
+        ? forceOpen
+        : Boolean(plugin.requiresKey && !isPluginKeyConfigured(plugin, cfg));
+
+      const linksHtml = links.length ? `
+        <div class="plugin-guide-links">
+          ${links.map(l => `
+            <button type="button" class="guide-link-btn" data-external-url="${escapeHtml(l.url)}" title="在默认浏览器中打开：${escapeHtml(l.url)}">
+              <span>${escapeHtml(l.label)}</span>
+              <svg width="10.5" height="10.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            </button>
+          `).join('')}
+        </div>` : '';
+
+      const stepsHtml = steps.length ? `
+        <ol class="plugin-guide-steps">
+          ${steps.map((s, idx) => `<li><span class="guide-step-num">${idx + 1}</span><span>${escapeHtml(s)}</span></li>`).join('')}
+        </ol>` : '';
+
+      const tipHtml = guide.tip ? `<div class="plugin-guide-tip">提示：${escapeHtml(guide.tip)}</div>` : '';
+
+      return `
+        <div class="plugin-guide ${isOpen ? 'open' : ''}">
+          <div class="plugin-guide-head">
+            <div class="plugin-guide-title">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+              <span>${escapeHtml(title)}</span>
+            </div>
+            ${hasBody ? `
+              <button type="button" class="guide-toggle-btn" data-toggle-guide aria-expanded="${isOpen ? 'true' : 'false'}">
+                <span data-guide-toggle-label>${isOpen ? '收起教程' : '查看教程'}</span>
+                <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"/></svg>
+              </button>` : ''}
+          </div>
+          ${guide.summary ? `<div class="plugin-guide-summary">${escapeHtml(guide.summary)}</div>` : ''}
+          ${linksHtml}
+          ${hasBody ? `<div class="plugin-guide-body">${stepsHtml}${tipHtml}</div>` : ''}
+        </div>
+      `;
+    }
+
     function buildPluginFormHtml(plugin, cfg) {
+      const hasPresetField = plugin.fields.some(f => f.type === 'preset');
+      const guideHtml = buildPluginGuideHtml(plugin, cfg);
+      const guideSlotHtml = `<div class="plugin-guide-slot" data-guide-slot="${plugin.id}">${guideHtml}</div>`;
       const fieldsHtml = plugin.fields.map(f => {
         if (f.type === 'preset') {
-          return `<div class="field-group"><label class="field-label">${escapeHtml(f.label)}</label><div class="preset-chips">${f.options.map(opt => `<button type="button" class="preset-chip ${cfg.preset === opt.value ? 'active' : ''}" data-preset-plugin="${plugin.id}" data-preset-val="${opt.value}">${escapeHtml(opt.label)}</button>`).join('')}</div></div>`;
+          return `<div class="field-group"><label class="field-label">${escapeHtml(f.label)}</label><div class="preset-chips">${f.options.map(opt => `<button type="button" class="preset-chip ${cfg.preset === opt.value ? 'active' : ''}" data-preset-plugin="${plugin.id}" data-preset-val="${opt.value}">${escapeHtml(opt.label)}</button>`).join('')}</div></div>${guideSlotHtml}`;
         }
         const val = cfg[f.key] || '', isPwd = f.type === 'password';
         return `<div class="field-group"><label class="field-label">${escapeHtml(f.label)}</label><div class="field-input-wrap"><input class="glass-input" type="${isPwd ? 'password' : 'text'}" data-field-key="${f.key}" value="${escapeHtml(val)}" placeholder="${escapeHtml(f.placeholder || '')}" style="${isPwd ? 'padding-right:28px;' : ''}" />${isPwd ? `<button type="button" class="eye-btn" data-eye-toggle title="显隐"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg></button>` : ''}</div></div>`;
       }).join('');
-      return `<div class="plugin-form" data-form-plugin="${plugin.id}" data-selected-preset="${escapeHtml(cfg.preset || '')}">${fieldsHtml}<div class="form-actions"><span class="test-result" data-test-output></span><button type="button" class="cfg-toggle-btn" data-test-plugin="${plugin.id}">测试</button><button type="button" class="translate-cta" data-save-plugin="${plugin.id}">保存启用</button></div></div>`;
+      return `<div class="plugin-form" data-form-plugin="${plugin.id}" data-selected-preset="${escapeHtml(cfg.preset || '')}">${hasPresetField ? '' : guideSlotHtml}${fieldsHtml}<div class="form-actions"><span class="test-result" data-test-output></span><button type="button" class="cfg-toggle-btn" data-test-plugin="${plugin.id}">测试</button><button type="button" class="translate-cta" data-save-plugin="${plugin.id}">保存启用</button></div></div>`;
     }
 
     function renderHistoryDrawer() {

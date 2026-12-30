@@ -21,6 +21,19 @@ module.exports = {
   iconClass: 'deepl',
   description: '填写 DeepL 官方 API Key（支持免费版 :fx 与 Pro 版），或填写自建 DeepLX 接口地址',
   requiresKey: true,
+  guide: {
+    summary: '欧美语系译文质量标杆，Free 版每月 50 万字符免费，也支持自建 DeepLX',
+    links: [
+      { label: '前往 DeepL 获取 Auth Key', url: 'https://www.deepl.com/your-account/keys' }
+    ],
+    steps: [
+      '点击上方按钮登录 DeepL 账号并订阅「DeepL API Free」（需绑定验证卡，免费额度内不扣费）',
+      '在「API Keys & Limits」页面复制以 :fx 结尾的 Auth Key',
+      '粘贴到下方 Auth Key 输入框（自定义 DeepLX 地址留空即走官方）',
+      '如直连超时可在插件页顶部配置代理，点「测试」通过后「保存启用」'
+    ],
+    tip: '如果你有自建或第三方 DeepLX 接口，直接填「自定义 DeepLX 地址」即可免官方 Key。'
+  },
   fields: [
     {
       key: 'apiKey',

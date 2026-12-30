@@ -31,6 +31,20 @@ module.exports = {
   iconClass: 'aliyun',
   description: '阿里云机器翻译通用版，每月 100 万字符免费额度，电商与技术文档表现出色',
   requiresKey: true,
+  guide: {
+    summary: '每月 100 万字符免费额度，电商与技术文档表现出色',
+    links: [
+      { label: '1. 开通机器翻译', url: 'https://mt.console.aliyun.com/basic' },
+      { label: '2. 获取 AccessKey', url: 'https://ram.console.aliyun.com/manage/ak' }
+    ],
+    steps: [
+      '登录阿里云并完成实名认证',
+      '点上方「1. 开通机器翻译」，免费开通「机器翻译通用版」',
+      '点上方「2. 获取 AccessKey」，创建并复制 AccessKey ID 与 AccessKey Secret（推荐用授予 AliyunMTFullAccess 的 RAM 子用户）',
+      '粘贴到下方输入框，点「测试」通过后「保存启用」'
+    ],
+    tip: 'AccessKey Secret 仅在创建时显示一次，请注意保存。'
+  },
   fields: [
     {
       key: 'accessKeyId',

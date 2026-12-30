@@ -21,6 +21,16 @@ module.exports = {
   iconClass: 'google',
   description: '无需 AppKey，覆盖 130+ 语种（如网络受限可在插件顶部配置代理或自定义域名）',
   requiresKey: false,
+  guide: {
+    summary: '免 Key 开箱即用，支持 130+ 语种',
+    links: [],
+    steps: [
+      '默认无需填写任何配置，直接打开右上角开关即可使用',
+      '如遇国内直连超时，可在插件页顶部「全局代理」填入本地代理地址（如 http://127.0.0.1:7890）',
+      '或者在此填入可用的 Google 翻译反代域名后点「测试」并「保存启用」'
+    ],
+    tip: '接口域名仅填主机名（如 translate.googleapis.com），无需带 https://。'
+  },
   fields: [
     {
       key: 'mirrorHost',

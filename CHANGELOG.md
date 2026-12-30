@@ -2,6 +2,12 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.1.0] - 2026-12-30
+
+- 修复 Lite 轻量版空白窗口与稳定性问题：WebView2 显式绕过 app.poptrans.local 代理并支持 app.poptrans.local -> file:/// -> NavigateToString 三级回退，过滤 OperationCanceled 防连环误报且冷启动超时放宽至 5s，补充剪贴板原生兜底
+- 优化 Win10 渲染与故障自愈：移除 Opacity=0 / 透明交换链与过早 SetWindowRgn 冲突，统一热键/托盘预热判断，支持 userdata 异常重建控件并回退 LocalAppData、GPU/Browser 进程崩溃自动切 --disable-gpu 软渲染重建及 lite-error.log 错误日志
+- 全新多尺寸品牌图标与 EXE 内嵌图标（assets/poptrans.ico + set-exe-icon.ps1），Full/Lite 双版内置全部 12 个翻译引擎 API Key 配置引导教程，并修复老版 Win10 TLS 1.2 兼容与附带 PopTrans.exe.config
+
 ## [v3.0.1] - 2026-12-30
 
 - 修复旧版 WinBob（v2.3.x / v2.4.0 Lite & Full）应用内一键升级至 PopTrans 时提示「未找到 WinBob.exe」的问题：内置约 13 KB 的 WinBob.exe 兼容跳转启动器，自动无感拉起 PopTrans.exe 并透传全部启动参数与旧桌面快捷方式

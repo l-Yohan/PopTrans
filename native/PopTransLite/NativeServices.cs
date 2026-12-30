@@ -249,7 +249,7 @@ namespace PopTransLite
             return text ?? "";
         }
 
-        static void StaSetClipboardText(string text)
+        public static void StaSetClipboardText(string text)
         {
             if (string.IsNullOrEmpty(text)) return;
             Thread t = new Thread(() =>

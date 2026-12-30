@@ -30,6 +30,20 @@ module.exports = {
   iconClass: 'volc',
   description: '字节跳动火山引擎机器翻译，每月 200 万字符免费额度，译文质量口碑极高',
   requiresKey: true,
+  guide: {
+    summary: '字节跳动出品，每月 200 万字符免费额度，译文质量口碑极高',
+    links: [
+      { label: '1. 开通机器翻译', url: 'https://console.volcengine.com/translate' },
+      { label: '2. 获取 API 密钥', url: 'https://console.volcengine.com/iam/keymanage/' }
+    ],
+    steps: [
+      '注册并登录火山引擎，完成个人实名认证',
+      '点上方「1. 开通机器翻译」，进入服务页点击「立即开通」',
+      '点上方「2. 获取 API 密钥」（或新建拥有 TranslateFullAccess 权限的子用户），新建并复制 Access Key ID 与 Secret Access Key',
+      '填入下方输入框，点「测试」通过后「保存启用」'
+    ],
+    tip: 'Secret Access Key 创建后请及时妥善保存。'
+  },
   fields: [
     {
       key: 'accessKeyId',

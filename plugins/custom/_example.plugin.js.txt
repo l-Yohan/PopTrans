@@ -17,6 +17,14 @@ module.exports = {
   description: '示例：接入任意自定义 HTTP 翻译接口（腾讯/火山/彩云小译/自建服务等）',
   requiresKey: true,                 // 是否需要用户填写 Key
 
+  // 可选：配置引导卡片（官方申请跳转按钮 + 分步教程）
+  // guide: {
+  //   summary: '简短额度与特点说明',
+  //   links: [{ label: '前往控制台拿 Key', url: 'https://example.com/console' }],
+  //   steps: ['注册并登录平台', '创建并复制 API Key', '粘贴到下方输入框测试并保存启用'],
+  //   tip: '可选注意事项'
+  // },
+
   // 声明配置字段：前端会自动渲染成输入框和“保存/测试连接”按钮！
   fields: [
     {

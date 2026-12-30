@@ -21,6 +21,19 @@ module.exports = {
   iconClass: 'niutrans',
   description: '国内高口碑翻译引擎，支持 450+ 语种，每天 20 万字符免费额度',
   requiresKey: true,
+  guide: {
+    summary: '支持 450+ 语种，每天 20 万字符免费额度，注册简单',
+    links: [
+      { label: '前往小牛开放平台拿 Key', url: 'https://niutrans.com/' }
+    ],
+    steps: [
+      '点击上方按钮注册并登录小牛翻译开放平台',
+      '进入右上角「控制台」→「个人中心 / API 应用」',
+      '在「文本翻译 API」栏查看并复制你的 API KEY',
+      '粘贴到下方输入框，点「测试」通过后「保存启用」'
+    ],
+    tip: '免费版每天有 20 万字符额度，个人日常划词完全够用。'
+  },
   fields: [
     {
       key: 'apiKey',

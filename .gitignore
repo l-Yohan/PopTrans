@@ -7,8 +7,9 @@ dist/
 data/
 custom-plugins/
 
-# Compiled native helper (built automatically via scripts/build-helper.ps1)
+# Compiled native helper & Rust build output
 bin/
+src-tauri/target/
 
 # Local prototype / OS junk
 preview.html

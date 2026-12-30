@@ -1,0 +1,960 @@
+use image::RgbImage;
+
+#[derive(Debug, Clone)]
+pub struct CapturedScreen {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+    pub image: RgbImage,
+    pub jpeg_bytes: Vec<u8>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AutoStartStatus {
+    pub enabled: bool,
+    pub disabled_by_system: bool,
+}
+
+pub fn is_system_flyout_process_or_class(proc_name: &str, class_name: &str) -> bool {
+    let p = proc_name.trim().to_ascii_lowercase();
+    let c = class_name.trim().to_ascii_lowercase();
+
+    let match_proc = matches!(
+        p.as_str(),
+        "textinputhost.exe"
+            | "windowsinternal.composableshell.experiences.textinput.inputapp.exe"
+            | "ctfmon.exe"
+            | "sogoucloud.exe"
+            | "sogouime.exe"
+            | "baidupinyin.exe"
+            | "qqpy.exe"
+            | "weixininput.exe"
+            | "weaselserver.exe"
+            | "rime.exe"
+    );
+    if match_proc {
+        return true;
+    }
+
+    matches!(
+        c.as_str(),
+        "windows.ui.core.corewindow" | "msctfime ui" | "cicmarshalwndclass" | "ime"
+    ) || c.contains("candidate")
+        || c.contains("textinput")
+}
+
+#[cfg(target_os = "windows")]
+mod imp {
+    use super::{AutoStartStatus, CapturedScreen};
+    use image::codecs::jpeg::JpegEncoder;
+    use image::RgbImage;
+    use std::ffi::OsStr;
+    use std::io::Cursor;
+    use std::os::windows::ffi::OsStrExt;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::Duration;
+    use windows_sys::Win32::Foundation::{CloseHandle, GlobalFree, HWND, POINT, RECT};
+    use windows_sys::Win32::Graphics::Gdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDC,
+        GetDIBits, ReleaseDC, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+        SRCCOPY,
+    };
+    use windows_sys::Win32::System::DataExchange::{
+        CloseClipboard, EmptyClipboard, GetClipboardData, GetClipboardSequenceNumber,
+        IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
+    };
+    use windows_sys::Win32::System::Memory::{
+        GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
+        GMEM_ZEROINIT,
+    };
+    use windows_sys::Win32::System::Registry::{
+        RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegOpenKeyExW, RegQueryValueExW,
+        RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_BINARY, REG_SZ,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
+        KEYEVENTF_KEYUP, VK_C, VK_CONTROL, VK_ESCAPE, VK_LBUTTON, VK_LCONTROL, VK_LMENU, VK_LSHIFT,
+        VK_LWIN, VK_MENU, VK_RBUTTON, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
+        GetWindowRect, GetWindowThreadProcessId, SetWindowLongW, SetWindowPos, WindowFromPoint,
+        GWL_EXSTYLE, GWL_STYLE, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN,
+        SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER,
+        WS_CAPTION, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_CLIENTEDGE,
+        WS_EX_DLGMODALFRAME, WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP,
+        WS_SYSMENU, WS_THICKFRAME,
+    };
+
+    const CF_DIB: u32 = 8;
+    const CF_UNICODETEXT: u32 = 13;
+    const CF_DIBV5: u32 = 17;
+    const VK_MENU_MASK: u16 = 0xE8;
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        OsStr::new(s).encode_wide().chain(Some(0)).collect()
+    }
+
+    pub fn strip_windows_frame_border(win: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                let raw_hwnd = hwnd.0 as HWND;
+                let style = GetWindowLongW(raw_hwnd, GWL_STYLE) as u32;
+                let next = (style & !(WS_CAPTION | WS_THICKFRAME | WS_BORDER | WS_DLGFRAME))
+                    | WS_POPUP
+                    | WS_SYSMENU
+                    | WS_MINIMIZEBOX
+                    | WS_MAXIMIZEBOX
+                    | WS_CLIPCHILDREN
+                    | WS_CLIPSIBLINGS;
+                SetWindowLongW(raw_hwnd, GWL_STYLE, next as i32);
+
+                let ex_style = GetWindowLongW(raw_hwnd, GWL_EXSTYLE) as u32;
+                let next_ex =
+                    ex_style & !(WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_DLGMODALFRAME);
+                SetWindowLongW(raw_hwnd, GWL_EXSTYLE, next_ex as i32);
+
+                SetWindowPos(
+                    raw_hwnd,
+                    std::ptr::null_mut(),
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
+                );
+            }
+        }
+    }
+
+    fn is_pressed(vk: i32) -> bool {
+        unsafe { (GetAsyncKeyState(vk) as u16 & 0x8000) != 0 }
+    }
+
+    fn make_key(vk: u16, key_up: bool) -> INPUT {
+        let scan = unsafe { MapVirtualKeyW(vk as u32, 0) as u16 };
+        INPUT {
+            r#type: INPUT_KEYBOARD,
+            Anonymous: INPUT_0 {
+                ki: KEYBDINPUT {
+                    wVk: vk,
+                    wScan: scan,
+                    dwFlags: if key_up { KEYEVENTF_KEYUP } else { 0 },
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        }
+    }
+
+    fn send_inputs(inputs: &[INPUT]) {
+        unsafe {
+            SendInput(
+                inputs.len() as u32,
+                inputs.as_ptr(),
+                std::mem::size_of::<INPUT>() as i32,
+            );
+        }
+    }
+
+    fn open_clipboard_zero() -> bool {
+        for _ in 0..8 {
+            if unsafe { OpenClipboard(std::ptr::null_mut()) } != 0 {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        false
+    }
+
+    fn try_get_clipboard_text() -> String {
+        unsafe {
+            if IsClipboardFormatAvailable(CF_UNICODETEXT) == 0 {
+                return String::new();
+            }
+            if !open_clipboard_zero() {
+                return String::new();
+            }
+            let out = (|| {
+                let h = GetClipboardData(CF_UNICODETEXT);
+                if h.is_null() {
+                    return String::new();
+                }
+                let ptr = GlobalLock(h) as *const u16;
+                if ptr.is_null() {
+                    return String::new();
+                }
+                let mut len = 0usize;
+                let max_units = GlobalSize(h) / 2;
+                while len < max_units && *ptr.add(len) != 0 {
+                    len += 1;
+                }
+                let slice = std::slice::from_raw_parts(ptr, len);
+                let s = String::from_utf16_lossy(slice);
+                GlobalUnlock(h);
+                s
+            })();
+            CloseClipboard();
+            out
+        }
+    }
+
+    fn try_set_clipboard_text(text: &str) {
+        if text.is_empty() {
+            return;
+        }
+        unsafe {
+            if !open_clipboard_zero() {
+                return;
+            }
+            if EmptyClipboard() != 0 {
+                let wide = to_wide(text);
+                let bytes_len = wide.len() * 2;
+                let h_global = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, bytes_len);
+                if !h_global.is_null() {
+                    let p_mem = GlobalLock(h_global) as *mut u16;
+                    if !p_mem.is_null() {
+                        std::ptr::copy_nonoverlapping(wide.as_ptr(), p_mem, wide.len());
+                        GlobalUnlock(h_global);
+                        if SetClipboardData(CF_UNICODETEXT, h_global).is_null() {
+                            GlobalFree(h_global);
+                        }
+                    } else {
+                        GlobalFree(h_global);
+                    }
+                }
+            }
+            CloseClipboard();
+        }
+    }
+
+    pub fn read_clipboard_image_rgb() -> Result<RgbImage, String> {
+        unsafe {
+            let png_name = to_wide("PNG");
+            let cf_png = RegisterClipboardFormatW(png_name.as_ptr());
+            if open_clipboard_zero() {
+                let res = (|| -> Option<RgbImage> {
+                    if cf_png != 0 && IsClipboardFormatAvailable(cf_png) != 0 {
+                        let h = GetClipboardData(cf_png);
+                        if !h.is_null() {
+                            let sz = GlobalSize(h);
+                            let p = GlobalLock(h) as *const u8;
+                            if !p.is_null() && sz > 8 {
+                                let slice = std::slice::from_raw_parts(p, sz);
+                                let img = image::load_from_memory(slice).ok().map(|i| i.to_rgb8());
+                                GlobalUnlock(h);
+                                if img.is_some() {
+                                    return img;
+                                }
+                            }
+                        }
+                    }
+                    let fmt = if IsClipboardFormatAvailable(CF_DIB) != 0 {
+                        CF_DIB
+                    } else if IsClipboardFormatAvailable(CF_DIBV5) != 0 {
+                        CF_DIBV5
+                    } else {
+                        0
+                    };
+                    if fmt != 0 {
+                        let h = GetClipboardData(fmt);
+                        if !h.is_null() {
+                            let dib_sz = GlobalSize(h);
+                            let p = GlobalLock(h) as *const u8;
+                            if !p.is_null() && dib_sz >= 40 {
+                                let dib = std::slice::from_raw_parts(p, dib_sz);
+                                let header_sz =
+                                    i32::from_le_bytes([dib[0], dib[1], dib[2], dib[3]]) as usize;
+                                let bpp = i16::from_le_bytes([dib[14], dib[15]]);
+                                let comp = i32::from_le_bytes([dib[16], dib[17], dib[18], dib[19]]);
+                                let clr_used =
+                                    i32::from_le_bytes([dib[32], dib[33], dib[34], dib[35]]);
+                                let palette_bytes = if clr_used > 0 {
+                                    (clr_used as usize) * 4
+                                } else if bpp <= 8 && bpp > 0 {
+                                    (1usize << bpp) * 4
+                                } else if comp == 3 && header_sz == 40 {
+                                    12
+                                } else {
+                                    0
+                                };
+                                let mut pixel_off = 14 + header_sz + palette_bytes;
+                                if pixel_off > 14 + dib_sz {
+                                    pixel_off = 14 + header_sz;
+                                }
+                                let mut bmp = Vec::with_capacity(14 + dib_sz);
+                                bmp.extend_from_slice(b"BM");
+                                bmp.extend_from_slice(&((14 + dib_sz) as u32).to_le_bytes());
+                                bmp.extend_from_slice(&0u32.to_le_bytes());
+                                bmp.extend_from_slice(&(pixel_off as u32).to_le_bytes());
+                                bmp.extend_from_slice(dib);
+                                let img = image::load_from_memory(&bmp).ok().map(|i| i.to_rgb8());
+                                GlobalUnlock(h);
+                                if img.is_some() {
+                                    return img;
+                                }
+                            }
+                        }
+                    }
+                    None
+                })();
+                CloseClipboard();
+                if let Some(img) = res {
+                    return Ok(img);
+                }
+            }
+        }
+        Err("剪贴板里当前没有图片，请先截图（Win+Shift+S）或复制一张图片后再试。".to_string())
+    }
+
+    fn wait_modifiers_release(max_ms: u64) -> bool {
+        let mods = [
+            VK_MENU as i32,
+            VK_LMENU as i32,
+            VK_RMENU as i32,
+            VK_SHIFT as i32,
+            VK_LSHIFT as i32,
+            VK_RSHIFT as i32,
+            VK_LWIN as i32,
+            VK_RWIN as i32,
+            VK_CONTROL as i32,
+            VK_LCONTROL as i32,
+            VK_RCONTROL as i32,
+        ];
+        let mut waited = 0u64;
+        while waited < max_ms {
+            if !mods.iter().any(|&vk| is_pressed(vk)) {
+                return true;
+            }
+            thread::sleep(Duration::from_millis(10));
+            waited += 10;
+        }
+        false
+    }
+
+    fn send_safe_ctrl_c() {
+        send_inputs(&[make_key(VK_LCONTROL, false)]);
+        thread::sleep(Duration::from_millis(12));
+        send_inputs(&[make_key(VK_C, false), make_key(VK_C, true)]);
+        thread::sleep(Duration::from_millis(12));
+        send_inputs(&[make_key(VK_LCONTROL, true)]);
+    }
+
+    fn wait_clipboard_change(seq_before: u32, max_loops: usize) -> bool {
+        for _ in 0..max_loops {
+            thread::sleep(Duration::from_millis(6));
+            if unsafe { GetClipboardSequenceNumber() } != seq_before {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn grab_selection_text() -> String {
+        let fg_class = unsafe {
+            let fg = GetForegroundWindow();
+            if fg.is_null() {
+                String::new()
+            } else {
+                let mut buf = [0u16; 128];
+                let len = GetClassNameW(fg, buf.as_mut_ptr(), buf.len() as i32);
+                if len > 0 {
+                    String::from_utf16_lossy(&buf[..len as usize])
+                } else {
+                    String::new()
+                }
+            }
+        };
+
+        // Prevent Chrome/Edge from stealing focus to the menu bar when releasing Alt
+        if is_pressed(VK_MENU as i32)
+            || is_pressed(VK_LMENU as i32)
+            || is_pressed(VK_RMENU as i32)
+        {
+            send_inputs(&[make_key(VK_MENU_MASK, false), make_key(VK_MENU_MASK, true)]);
+        }
+
+        let prev_text = try_get_clipboard_text();
+        let had_text = !prev_text.is_empty();
+        let seq_before = unsafe { GetClipboardSequenceNumber() };
+
+        if !wait_modifiers_release(1000) {
+            return String::new();
+        }
+
+        thread::sleep(Duration::from_millis(16));
+        send_safe_ctrl_c();
+        let mut changed = wait_clipboard_change(seq_before, 36);
+
+        if !changed && fg_class.to_ascii_lowercase().starts_with("chrome_widgetwin") {
+            send_inputs(&[make_key(VK_ESCAPE, false), make_key(VK_ESCAPE, true)]);
+            thread::sleep(Duration::from_millis(28));
+            send_safe_ctrl_c();
+            changed = wait_clipboard_change(seq_before, 36);
+        }
+
+        let selected = if changed {
+            try_get_clipboard_text()
+        } else {
+            String::new()
+        };
+
+        if changed && had_text && selected != prev_text {
+            try_set_clipboard_text(&prev_text);
+        }
+
+        selected
+    }
+
+    pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
+        unsafe {
+            let x = GetSystemMetrics(SM_XVIRTUALSCREEN);
+            let y = GetSystemMetrics(SM_YVIRTUALSCREEN);
+            let w = GetSystemMetrics(SM_CXVIRTUALSCREEN);
+            let h = GetSystemMetrics(SM_CYVIRTUALSCREEN);
+            if w <= 0 || h <= 0 {
+                return Err("获取屏幕尺寸失败".to_string());
+            }
+
+            let hdc_screen = GetDC(std::ptr::null_mut());
+            if hdc_screen.is_null() {
+                return Err("GetDC 失败".to_string());
+            }
+            let hdc_mem = CreateCompatibleDC(hdc_screen);
+            let hbm = CreateCompatibleBitmap(hdc_screen, w, h);
+            if hdc_mem.is_null() || hbm.is_null() {
+                if !hbm.is_null() {
+                    DeleteObject(hbm);
+                }
+                if !hdc_mem.is_null() {
+                    DeleteDC(hdc_mem);
+                }
+                ReleaseDC(std::ptr::null_mut(), hdc_screen);
+                return Err("创建屏幕截图缓冲区失败".to_string());
+            }
+
+            let old = SelectObject(hdc_mem, hbm);
+            BitBlt(hdc_mem, 0, 0, w, h, hdc_screen, x, y, SRCCOPY);
+            SelectObject(hdc_mem, old);
+
+            let mut bmi = BITMAPINFO {
+                bmiHeader: BITMAPINFOHEADER {
+                    biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                    biWidth: w,
+                    biHeight: -h, // top-down
+                    biPlanes: 1,
+                    biBitCount: 32,
+                    biCompression: BI_RGB,
+                    biSizeImage: 0,
+                    biXPelsPerMeter: 0,
+                    biYPelsPerMeter: 0,
+                    biClrUsed: 0,
+                    biClrImportant: 0,
+                },
+                bmiColors: [std::mem::zeroed(); 1],
+            };
+
+            let mut bgra = vec![0u8; (w as usize) * (h as usize) * 4];
+            let got = GetDIBits(
+                hdc_mem,
+                hbm,
+                0,
+                h as u32,
+                bgra.as_mut_ptr() as *mut _,
+                &mut bmi,
+                DIB_RGB_COLORS,
+            );
+
+            DeleteObject(hbm);
+            DeleteDC(hdc_mem);
+            ReleaseDC(std::ptr::null_mut(), hdc_screen);
+
+            if got == 0 {
+                return Err("读取屏幕像素失败".to_string());
+            }
+
+            let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+            for chunk in bgra.chunks_exact(4) {
+                rgb.push(chunk[2]); // R
+                rgb.push(chunk[1]); // G
+                rgb.push(chunk[0]); // B
+            }
+            let img = RgbImage::from_raw(w as u32, h as u32, rgb)
+                .ok_or_else(|| "构造截图图像失败".to_string())?;
+
+            let mut jpeg_bytes = Vec::new();
+            {
+                let mut enc = JpegEncoder::new_with_quality(Cursor::new(&mut jpeg_bytes), 88);
+                enc.encode_image(&img)
+                    .map_err(|e| format!("编码截图预览失败: {}", e))?;
+            }
+
+            Ok(CapturedScreen {
+                x,
+                y,
+                width: w,
+                height: h,
+                image: img,
+                jpeg_bytes,
+            })
+        }
+    }
+
+    pub fn get_cursor_pos() -> Option<(i32, i32)> {
+        unsafe {
+            let mut pt = POINT { x: 0, y: 0 };
+            if GetCursorPos(&mut pt) != 0 {
+                Some((pt.x, pt.y))
+            } else {
+                None
+            }
+        }
+    }
+
+    fn hwnd_is_system_flyout(hwnd: HWND) -> bool {
+        if hwnd.is_null() {
+            return false;
+        }
+        unsafe {
+            let mut cls_buf = [0u16; 128];
+            let cls_len = GetClassNameW(hwnd, cls_buf.as_mut_ptr(), cls_buf.len() as i32);
+            let cls = if cls_len > 0 {
+                String::from_utf16_lossy(&cls_buf[..cls_len as usize])
+            } else {
+                String::new()
+            };
+
+            let mut pid: u32 = 0;
+            GetWindowThreadProcessId(hwnd, &mut pid);
+            let mut proc_name = String::new();
+            if pid != 0 {
+                let hproc = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                if !hproc.is_null() {
+                    let mut path_buf = [0u16; 512];
+                    let mut size = path_buf.len() as u32;
+                    if QueryFullProcessImageNameW(hproc, 0, path_buf.as_mut_ptr(), &mut size) != 0
+                        && size > 0
+                    {
+                        let full = String::from_utf16_lossy(&path_buf[..size as usize]);
+                        if let Some(base) = full.rsplit(['\\', '/']).next() {
+                            proc_name = base.to_string();
+                        }
+                    }
+                    CloseHandle(hproc);
+                }
+            }
+
+            super::is_system_flyout_process_or_class(&proc_name, &cls)
+        }
+    }
+
+    pub fn is_foreground_system_flyout() -> bool {
+        hwnd_is_system_flyout(unsafe { GetForegroundWindow() })
+    }
+
+    pub fn is_point_over_system_flyout(x: i32, y: i32) -> bool {
+        hwnd_is_system_flyout(unsafe { WindowFromPoint(POINT { x, y }) })
+    }
+
+    pub fn spawn_outside_click_watcher<F>(
+        raw_hwnd: isize,
+        stop_flag: Arc<AtomicBool>,
+        on_outside_click: F,
+    ) where
+        F: FnOnce() + Send + 'static,
+    {
+        thread::spawn(move || {
+            let hwnd = raw_hwnd as HWND;
+            let mut prev_down = is_pressed(VK_LBUTTON as i32) || is_pressed(VK_RBUTTON as i32);
+            while !stop_flag.load(Ordering::Relaxed) {
+                thread::sleep(Duration::from_millis(45));
+                if stop_flag.load(Ordering::Relaxed) {
+                    return;
+                }
+                let now_down = is_pressed(VK_LBUTTON as i32) || is_pressed(VK_RBUTTON as i32);
+                if now_down && !prev_down {
+                    let mut pt = POINT { x: 0, y: 0 };
+                    let mut rc = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 0,
+                        bottom: 0,
+                    };
+                    let ok = unsafe { GetCursorPos(&mut pt) != 0 && GetWindowRect(hwnd, &mut rc) != 0 };
+                    if ok {
+                        let inside = pt.x >= rc.left - 4
+                            && pt.x <= rc.right + 4
+                            && pt.y >= rc.top - 4
+                            && pt.y <= rc.bottom + 4;
+                        if !inside {
+                            if is_point_over_system_flyout(pt.x, pt.y)
+                                || is_foreground_system_flyout()
+                            {
+                                prev_down = now_down;
+                                continue;
+                            }
+                            on_outside_click();
+                            return;
+                        }
+                    }
+                }
+                prev_down = now_down;
+            }
+        });
+    }
+
+    const RUN_SUBKEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+    const APPROVED_SUBKEY: &str =
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
+
+    fn reg_get_string(subkey: &str, name: &str) -> Option<String> {
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let sub_w = to_wide(subkey);
+            if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+                return None;
+            }
+            let name_w = to_wide(name);
+            let mut data_type: u32 = 0;
+            let mut size: u32 = 0;
+            let res = RegQueryValueExW(
+                hkey,
+                name_w.as_ptr(),
+                std::ptr::null_mut(),
+                &mut data_type,
+                std::ptr::null_mut(),
+                &mut size,
+            );
+            let out = if res == 0 && data_type == REG_SZ && size > 0 {
+                let mut buf = vec![0u16; (size as usize + 1) / 2];
+                if RegQueryValueExW(
+                    hkey,
+                    name_w.as_ptr(),
+                    std::ptr::null_mut(),
+                    &mut data_type,
+                    buf.as_mut_ptr() as *mut u8,
+                    &mut size,
+                ) == 0
+                {
+                    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
+                    Some(String::from_utf16_lossy(&buf[..len]))
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            RegCloseKey(hkey);
+            out
+        }
+    }
+
+    fn reg_set_string(subkey: &str, name: &str, value: &str) -> Result<(), String> {
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let sub_w = to_wide(subkey);
+            let code = RegCreateKeyExW(
+                HKEY_CURRENT_USER,
+                sub_w.as_ptr(),
+                0,
+                std::ptr::null_mut(),
+                0,
+                KEY_WRITE,
+                std::ptr::null_mut(),
+                &mut hkey,
+                std::ptr::null_mut(),
+            );
+            if code != 0 {
+                return Err(format!("打开注册表失败 (code {})", code));
+            }
+            let name_w = to_wide(name);
+            let val_w = to_wide(value);
+            let set_code = RegSetValueExW(
+                hkey,
+                name_w.as_ptr(),
+                0,
+                REG_SZ,
+                val_w.as_ptr() as *const u8,
+                (val_w.len() * 2) as u32,
+            );
+            RegCloseKey(hkey);
+            if set_code != 0 {
+                return Err(format!("写入注册表失败 (code {})", set_code));
+            }
+            Ok(())
+        }
+    }
+
+    fn reg_delete_value(subkey: &str, name: &str) {
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let sub_w = to_wide(subkey);
+            if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_WRITE, &mut hkey) == 0 {
+                let name_w = to_wide(name);
+                RegDeleteValueW(hkey, name_w.as_ptr());
+                RegCloseKey(hkey);
+            }
+        }
+    }
+
+    fn is_disabled_by_task_manager(name: &str) -> bool {
+        unsafe {
+            let mut hkey: HKEY = std::ptr::null_mut();
+            let sub_w = to_wide(APPROVED_SUBKEY);
+            if RegOpenKeyExW(HKEY_CURRENT_USER, sub_w.as_ptr(), 0, KEY_READ, &mut hkey) != 0 {
+                return false;
+            }
+            let name_w = to_wide(name);
+            let mut data_type: u32 = 0;
+            let mut buf = [0u8; 16];
+            let mut size = buf.len() as u32;
+            let ok = RegQueryValueExW(
+                hkey,
+                name_w.as_ptr(),
+                std::ptr::null_mut(),
+                &mut data_type,
+                buf.as_mut_ptr(),
+                &mut size,
+            ) == 0;
+            RegCloseKey(hkey);
+            ok && data_type == REG_BINARY && size >= 1 && (buf[0] & 0x01) == 0x01
+        }
+    }
+
+    fn current_autostart_cmd() -> String {
+        let exe = std::env::current_exe().unwrap_or_default();
+        format!("\"{}\" --autostart", exe.display())
+    }
+
+    pub fn get_autostart_status() -> AutoStartStatus {
+        let val = reg_get_string(RUN_SUBKEY, "PopTrans");
+        AutoStartStatus {
+            enabled: val.is_some(),
+            disabled_by_system: is_disabled_by_task_manager("PopTrans"),
+        }
+    }
+
+    pub fn set_autostart(enable: bool) -> Result<AutoStartStatus, String> {
+        reg_delete_value(RUN_SUBKEY, "WinBob");
+        if enable {
+            reg_set_string(RUN_SUBKEY, "PopTrans", &current_autostart_cmd())?;
+            Ok(AutoStartStatus {
+                enabled: true,
+                disabled_by_system: is_disabled_by_task_manager("PopTrans"),
+            })
+        } else {
+            reg_delete_value(RUN_SUBKEY, "PopTrans");
+            Ok(AutoStartStatus {
+                enabled: false,
+                disabled_by_system: false,
+            })
+        }
+    }
+
+    pub fn reconcile_autostart(config_flag: Option<bool>) -> AutoStartStatus {
+        let existing_winbob = reg_get_string(RUN_SUBKEY, "WinBob");
+        let existing_pop = reg_get_string(RUN_SUBKEY, "PopTrans");
+        let desired = current_autostart_cmd();
+
+        if existing_winbob.is_some() {
+            reg_delete_value(RUN_SUBKEY, "WinBob");
+            if existing_pop.is_none() {
+                let _ = reg_set_string(RUN_SUBKEY, "PopTrans", &desired);
+            }
+        } else if let Some(ref cur) = existing_pop {
+            if cur != &desired && config_flag != Some(false) {
+                let _ = reg_set_string(RUN_SUBKEY, "PopTrans", &desired);
+            }
+        } else if config_flag == Some(true) {
+            let _ = reg_set_string(RUN_SUBKEY, "PopTrans", &desired);
+        }
+
+        get_autostart_status()
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod imp {
+    use super::{AutoStartStatus, CapturedScreen};
+    use arboard::{Clipboard, ImageData};
+    use image::RgbImage;
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+    use std::thread;
+    use std::time::Duration;
+
+    pub fn strip_windows_frame_border(_win: &tauri::WebviewWindow) {}
+
+    pub fn read_clipboard_image_rgb() -> Result<RgbImage, String> {
+        let mut cb = Clipboard::new().map_err(|e| format!("访问剪贴板失败: {}", e))?;
+        let data: ImageData = cb
+            .get_image()
+            .map_err(|_| "剪贴板里当前没有图片，请先截图或复制一张图片后再试。".to_string())?;
+        let w = data.width as u32;
+        let h = data.height as u32;
+        let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
+        for chunk in data.bytes.chunks_exact(4) {
+            rgb.push(chunk[0]);
+            rgb.push(chunk[1]);
+            rgb.push(chunk[2]);
+        }
+        RgbImage::from_raw(w, h, rgb).ok_or_else(|| "转换剪贴板图片失败".to_string())
+    }
+
+    pub fn grab_selection_text() -> String {
+        let mut cb = match Clipboard::new() {
+            Ok(c) => c,
+            Err(_) => return String::new(),
+        };
+        let prev_text = cb.get_text().unwrap_or_default();
+        let sentinel = format!(
+            "__POPTRANS_CLIP_SENTINEL_{}__",
+            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        );
+        let _ = cb.set_text(&sentinel);
+
+        thread::sleep(Duration::from_millis(80));
+        let _ = Command::new("osascript")
+            .arg("-e")
+            .arg("tell application \"System Events\" to keystroke \"c\" using command down")
+            .status();
+
+        let mut selected = String::new();
+        for _ in 0..25 {
+            thread::sleep(Duration::from_millis(10));
+            if let Ok(t) = cb.get_text() {
+                if t != sentinel {
+                    selected = t;
+                    break;
+                }
+            }
+        }
+
+        if !prev_text.is_empty() {
+            let _ = cb.set_text(&prev_text);
+        }
+        selected
+    }
+
+    pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
+        Err("macOS 使用系统原生 screencapture 交互式截图".to_string())
+    }
+
+    pub fn capture_interactive_snip_macos(tmp_png: &Path) -> Result<Option<RgbImage>, String> {
+        let _ = std::fs::remove_file(tmp_png);
+        let status = Command::new("screencapture")
+            .arg("-i")
+            .arg("-x")
+            .arg(tmp_png)
+            .status()
+            .map_err(|e| format!("启动 screencapture 失败: {}", e))?;
+        if !status.success() || !tmp_png.exists() {
+            return Ok(None);
+        }
+        let dyn_img =
+            image::open(tmp_png).map_err(|e| format!("读取截图失败: {}", e))?;
+        let _ = std::fs::remove_file(tmp_png);
+        Ok(Some(dyn_img.to_rgb8()))
+    }
+
+    pub fn get_cursor_pos() -> Option<(i32, i32)> {
+        None
+    }
+
+    pub fn spawn_outside_click_watcher<F>(
+        _raw_hwnd: isize,
+        _stop_flag: Arc<AtomicBool>,
+        _on_outside_click: F,
+    ) where
+        F: FnOnce() + Send + 'static,
+    {
+    }
+
+    pub fn get_autostart_status() -> AutoStartStatus {
+        AutoStartStatus {
+            enabled: false,
+            disabled_by_system: false,
+        }
+    }
+
+    pub fn set_autostart(_enable: bool) -> Result<AutoStartStatus, String> {
+        Ok(AutoStartStatus {
+            enabled: false,
+            disabled_by_system: false,
+        })
+    }
+
+    pub fn reconcile_autostart(_config_flag: Option<bool>) -> AutoStartStatus {
+        get_autostart_status()
+    }
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+mod imp {
+    use super::{AutoStartStatus, CapturedScreen};
+    use image::RgbImage;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Arc;
+
+    pub fn strip_windows_frame_border(_win: &tauri::WebviewWindow) {}
+    pub fn read_clipboard_image_rgb() -> Result<RgbImage, String> {
+        Err("当前平台不支持直接读取剪贴板图片".to_string())
+    }
+    pub fn grab_selection_text() -> String {
+        String::new()
+    }
+    pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
+        Err("当前平台不支持截图".to_string())
+    }
+    pub fn get_cursor_pos() -> Option<(i32, i32)> {
+        None
+    }
+    pub fn spawn_outside_click_watcher<F>(
+        _raw_hwnd: isize,
+        _stop_flag: Arc<AtomicBool>,
+        _on_outside_click: F,
+    ) where
+        F: FnOnce() + Send + 'static,
+    {
+    }
+    pub fn get_autostart_status() -> AutoStartStatus {
+        AutoStartStatus {
+            enabled: false,
+            disabled_by_system: false,
+        }
+    }
+    pub fn set_autostart(_enable: bool) -> Result<AutoStartStatus, String> {
+        Ok(get_autostart_status())
+    }
+    pub fn reconcile_autostart(_config_flag: Option<bool>) -> AutoStartStatus {
+        get_autostart_status()
+    }
+
+    pub fn is_foreground_system_flyout() -> bool {
+        false
+    }
+}
+
+pub use imp::*;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detects_windows_clipboard_and_ime_flyouts() {
+        assert!(is_system_flyout_process_or_class("TextInputHost.exe", "ApplicationFrameWindow"));
+        assert!(is_system_flyout_process_or_class("ctfmon.exe", "Whatever"));
+        assert!(is_system_flyout_process_or_class("unknown.exe", "Windows.UI.Core.CoreWindow"));
+        assert!(is_system_flyout_process_or_class("sogou.exe", "SogouCandidateWnd"));
+        assert!(!is_system_flyout_process_or_class("chrome.exe", "Chrome_WidgetWin_1"));
+    }
+}

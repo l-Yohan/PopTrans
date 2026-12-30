@@ -1,0 +1,493 @@
+use crate::rapid_ocr::RapidOcrManager;
+use crate::translators::build_http_client;
+use base64::Engine;
+use image::imageops::FilterType;
+use image::{ImageFormat, Rgb, RgbImage};
+use regex::Regex;
+use serde_json::{json, Value};
+use std::io::Cursor;
+use std::path::Path;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
+
+fn estimate_border_color(img: &RgbImage) -> Rgb<u8> {
+    let w = img.width().max(1);
+    let h = img.height().max(1);
+    let pts = [
+        img.get_pixel(0, 0),
+        img.get_pixel(w - 1, 0),
+        img.get_pixel(0, h - 1),
+        img.get_pixel(w - 1, h - 1),
+    ];
+    let mut r = 0u32;
+    let mut g = 0u32;
+    let mut b = 0u32;
+    for p in pts {
+        r += p[0] as u32;
+        g += p[1] as u32;
+        b += p[2] as u32;
+    }
+    Rgb([(r / 4) as u8, (g / 4) as u8, (b / 4) as u8])
+}
+
+pub fn prepare_image_for_winrt_ocr(src: &RgbImage) -> RgbImage {
+    let sw = src.width();
+    let sh = src.height();
+    let scale = if sh < 80 && sw < 1000 {
+        3.0
+    } else if sh < 160 && sw < 1200 {
+        2.4
+    } else if sh < 300 && sw < 1400 {
+        1.8
+    } else {
+        1.0
+    };
+
+    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 2400);
+    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 2400);
+    let pad = 24u32;
+    let bg = estimate_border_color(src);
+
+    let resized = if nw == sw && nh == sh {
+        src.clone()
+    } else {
+        image::imageops::resize(src, nw, nh, FilterType::Lanczos3)
+    };
+    let sharpened = image::imageops::unsharpen(&resized, 0.85, 2);
+
+    let mut out = RgbImage::from_pixel(nw + pad * 2, nh + pad * 2, bg);
+    image::imageops::overlay(&mut out, &sharpened, pad as i64, pad as i64);
+    out
+}
+
+pub fn prepare_image_for_rapid_ocr(src: &RgbImage) -> RgbImage {
+    let sw = src.width();
+    let sh = src.height();
+    let scale = if sh < 90 && sw < 1200 {
+        2.0
+    } else if sh < 220 && sw < 1300 {
+        1.5
+    } else {
+        1.0
+    };
+
+    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 1920);
+    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 1920);
+    let pad = 16u32;
+    let bg = estimate_border_color(src);
+
+    let resized = if nw == sw && nh == sh {
+        src.clone()
+    } else {
+        image::imageops::resize(src, nw, nh, FilterType::Lanczos3)
+    };
+
+    let mut out = RgbImage::from_pixel(nw + pad * 2, nh + pad * 2, bg);
+    image::imageops::overlay(&mut out, &resized, pad as i64, pad as i64);
+    out
+}
+
+pub fn rgb_to_png_bytes(img: &RgbImage) -> Result<Vec<u8>, String> {
+    let mut buf = Vec::new();
+    img.write_to(&mut Cursor::new(&mut buf), ImageFormat::Png)
+        .map_err(|e| format!("PNG 编码失败: {}", e))?;
+    Ok(buf)
+}
+
+pub fn rgb_to_data_url(img: &RgbImage) -> Result<String, String> {
+    let png = rgb_to_png_bytes(img)?;
+    Ok(format!(
+        "data:image/png;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(png)
+    ))
+}
+
+pub fn decode_data_url_to_rgb(data_url: &str) -> Result<(String, Vec<u8>, RgbImage), String> {
+    let trimmed = data_url.trim();
+    let (mime, b64) = if let Some(rest) = trimmed.strip_prefix("data:") {
+        if let Some((meta, payload)) = rest.split_once(',') {
+            let m = meta.split(';').next().unwrap_or("image/png").to_string();
+            (m, payload.trim())
+        } else {
+            ("image/png".to_string(), trimmed)
+        }
+    } else {
+        ("image/png".to_string(), trimmed)
+    };
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(b64)
+        .map_err(|e| format!("图片 Base64 解码失败: {}", e))?;
+    let dyn_img =
+        image::load_from_memory(&bytes).map_err(|e| format!("图片解析失败: {}", e))?;
+    Ok((mime, bytes, dyn_img.to_rgb8()))
+}
+
+fn clean_cjk_spaces(text: &str) -> String {
+    static RE_CJK: OnceLock<Regex> = OnceLock::new();
+    static RE_SP: OnceLock<Regex> = OnceLock::new();
+    let re_cjk = RE_CJK.get_or_init(|| {
+        Regex::new(r"([\u4e00-\u9fff])\s+([\u4e00-\u9fff])").unwrap()
+    });
+    let re_sp = RE_SP.get_or_init(|| Regex::new(r"[ \t]+").unwrap());
+
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut s = re_sp.replace_all(line.trim(), " ").to_string();
+        loop {
+            let next = re_cjk.replace_all(&s, "$1$2").to_string();
+            if next == s {
+                break;
+            }
+            s = next;
+        }
+        if !s.is_empty() {
+            out.push(s);
+        }
+    }
+    out.join("\n").trim().to_string()
+}
+
+#[cfg(target_os = "windows")]
+pub fn run_local_native_ocr_from_rgb(img: &RgbImage) -> Result<(String, String), String> {
+    use windows::Graphics::Imaging::{BitmapDecoder, BitmapPixelFormat, SoftwareBitmap};
+    use windows::Media::Ocr::OcrEngine;
+    use windows::Storage::Streams::{DataWriter, InMemoryRandomAccessStream};
+    use windows::Win32::System::WinRT::{RoInitialize, RO_INIT_MULTITHREADED};
+
+    unsafe {
+        let _ = RoInitialize(RO_INIT_MULTITHREADED);
+    }
+
+    let prepared = prepare_image_for_winrt_ocr(img);
+    let png_bytes = rgb_to_png_bytes(&prepared)?;
+
+    let engine = OcrEngine::TryCreateFromUserProfileLanguages()
+        .ok()
+        .or_else(|| {
+            OcrEngine::AvailableRecognizerLanguages()
+                .ok()
+                .and_then(|langs| {
+                    if langs.Size().unwrap_or(0) > 0 {
+                        langs
+                            .GetAt(0)
+                            .ok()
+                            .and_then(|l| OcrEngine::TryCreateFromLanguage(&l).ok())
+                    } else {
+                        None
+                    }
+                })
+        })
+        .ok_or_else(|| "Windows 本地 OCR 引擎不可用，请确认已安装系统语言包".to_string())?;
+
+    let lang = engine
+        .RecognizerLanguage()
+        .ok()
+        .and_then(|l| l.LanguageTag().ok())
+        .map(|s| s.to_string())
+        .unwrap_or_else(|| "系统默认".to_string());
+
+    let stream =
+        InMemoryRandomAccessStream::new().map_err(|e| format!("创建 OCR 内存流失败: {}", e))?;
+    let writer =
+        DataWriter::CreateDataWriter(&stream).map_err(|e| format!("创建 OCR 写入器失败: {}", e))?;
+    writer
+        .WriteBytes(&png_bytes)
+        .map_err(|e| format!("写入 OCR 图片失败: {}", e))?;
+    writer
+        .StoreAsync()
+        .map_err(|e| format!("StoreAsync 失败: {}", e))?
+        .join()
+        .map_err(|e| format!("OCR 写入流等待失败: {}", e))?;
+    writer
+        .FlushAsync()
+        .map_err(|e| format!("FlushAsync 失败: {}", e))?
+        .join()
+        .map_err(|e| format!("OCR 刷新流失败: {}", e))?;
+    let _ = writer.DetachStream();
+    stream
+        .Seek(0)
+        .map_err(|e| format!("OCR 流重置失败: {}", e))?;
+
+    let decoder = BitmapDecoder::CreateAsync(&stream)
+        .map_err(|e| format!("创建 BitmapDecoder 失败: {}", e))?
+        .join()
+        .map_err(|e| format!("解码图片失败: {}", e))?;
+    let mut bitmap = decoder
+        .GetSoftwareBitmapAsync()
+        .map_err(|e| format!("获取 SoftwareBitmap 失败: {}", e))?
+        .join()
+        .map_err(|e| format!("转换 SoftwareBitmap 失败: {}", e))?;
+
+    if bitmap.BitmapPixelFormat().ok() != Some(BitmapPixelFormat::Bgra8) {
+        bitmap = SoftwareBitmap::Convert(&bitmap, BitmapPixelFormat::Bgra8)
+            .map_err(|e| format!("转换 Bgra8 失败: {}", e))?;
+    }
+
+    let result = engine
+        .RecognizeAsync(&bitmap)
+        .map_err(|e| format!("OCR 识别启动失败: {}", e))?
+        .join()
+        .map_err(|e| format!("OCR 识别执行失败: {}", e))?;
+
+    let mut lines_out = Vec::new();
+    if let Ok(lines) = result.Lines() {
+        let count = lines.Size().unwrap_or(0);
+        for i in 0..count {
+            if let Ok(line) = lines.GetAt(i) {
+                if let Ok(txt) = line.Text() {
+                    let t = txt.to_string();
+                    if !t.trim().is_empty() {
+                        lines_out.push(t);
+                    }
+                }
+            }
+        }
+    }
+    let raw_text = if lines_out.is_empty() {
+        result.Text().map(|s| s.to_string()).unwrap_or_default()
+    } else {
+        lines_out.join("\n")
+    };
+
+    Ok((
+        format!("Windows 本地离线 OCR ({})", lang),
+        clean_cjk_spaces(&raw_text),
+    ))
+}
+
+#[cfg(target_os = "macos")]
+pub fn run_local_native_ocr_from_rgb(img: &RgbImage) -> Result<(String, String), String> {
+    let prepared = prepare_image_for_winrt_ocr(img);
+    let tmp_path = std::env::temp_dir().join(format!(
+        "poptrans_vision_{}.png",
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    prepared
+        .save(&tmp_path)
+        .map_err(|e| format!("保存临时图片失败: {}", e))?;
+
+    let script = r#"
+ObjC.import('Vision');
+ObjC.import('AppKit');
+ObjC.import('Foundation');
+
+function run(argv) {
+  var path = argv[0];
+  var nsUrl = $.NSURL.fileURLWithPath(path);
+  var reqHandler = $.VNImageRequestHandler.alloc.initWithURLOptions(nsUrl, $());
+  var request = $.VNRecognizeTextRequest.alloc.init;
+  request.recognitionLevel = $.VNRequestTextRecognitionLevelAccurate;
+  request.usesLanguageCorrection = true;
+  request.recognitionLanguages = $(['zh-Hans', 'zh-Hant', 'en-US']);
+  var ok = reqHandler.performRequestsError($([request]), null);
+  if (!ok) {
+    return JSON.stringify({ ok: false, error: 'Vision OCR 执行失败' });
+  }
+  var results = request.results;
+  var lines = [];
+  var count = results.count;
+  for (var i = 0; i < count; i++) {
+    var obs = results.objectAtIndex(i);
+    var cands = obs.topCandidates(1);
+    if (cands.count > 0) {
+      lines.push(ObjC.unwrap(cands.objectAtIndex(0).string));
+    }
+  }
+  return JSON.stringify({ ok: true, text: lines.join('\n') });
+}
+"#;
+
+    let output = std::process::Command::new("osascript")
+        .arg("-l")
+        .arg("JavaScript")
+        .arg("-e")
+        .arg(script)
+        .arg(&tmp_path)
+        .output();
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let output = output.map_err(|e| format!("调用 macOS Vision OCR 失败: {}", e))?;
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    let parsed: Value = serde_json::from_str(&stdout)
+        .map_err(|_| format!("macOS Vision OCR 输出异常: {}", stdout))?;
+    if !parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        let err = parsed
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("未识别出文字");
+        return Err(err.to_string());
+    }
+    let text = parsed
+        .get("text")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    Ok((
+        "macOS Vision 离线 OCR".to_string(),
+        clean_cjk_spaces(&text),
+    ))
+}
+
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
+pub fn run_local_native_ocr_from_rgb(_img: &RgbImage) -> Result<(String, String), String> {
+    Err("当前平台暂未内置原生离线 OCR，可在 data/rapidocr 放置 PP-OCRv4 模型或改用 AI 视觉 OCR".to_string())
+}
+
+pub fn run_local_ocr_best(
+    img: &RgbImage,
+    rapid_ocr: &RapidOcrManager,
+    temp_dir: &Path,
+) -> Result<(String, String), String> {
+    if rapid_ocr.is_available() {
+        let prep = prepare_image_for_rapid_ocr(img);
+        let tmp_file = temp_dir.join(format!(
+            "ocr_{}_{}.bmp",
+            chrono::Utc::now().timestamp_millis(),
+            std::process::id()
+        ));
+        if prep.save(&tmp_file).is_ok() {
+            let res = rapid_ocr.recognize_file(&tmp_file, 12000);
+            let _ = std::fs::remove_file(&tmp_file);
+            if let Ok(text) = res {
+                return Ok(("PP-OCRv4 高精度离线 OCR".to_string(), text));
+            }
+        }
+    }
+    run_local_native_ocr_from_rgb(img)
+}
+
+pub async fn run_ai_vision_ocr(
+    image_data_url: &str,
+    ai_config: &Value,
+    proxy_url: &str,
+) -> Result<Value, String> {
+    let t0 = Instant::now();
+    let base_url = ai_config
+        .get("baseUrl")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .trim_end_matches('/');
+    let api_key = ai_config
+        .get("apiKey")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    let vision_model = ai_config
+        .get("visionModel")
+        .and_then(|v| v.as_str())
+        .filter(|s| !s.trim().is_empty())
+        .or_else(|| ai_config.get("model").and_then(|v| v.as_str()))
+        .unwrap_or("gpt-4o-mini")
+        .trim();
+
+    let is_local = base_url.starts_with("http://127.0.0.1")
+        || base_url.starts_with("http://localhost")
+        || base_url.starts_with("https://127.0.0.1")
+        || base_url.starts_with("https://localhost");
+
+    if base_url.is_empty() || (api_key.is_empty() && !is_local) {
+        return Err("使用 AI 视觉 OCR 需要先在「插件设置 → AI 语境翻译」中填写支持视觉的模型 API Key（如 GPT-4o / Gemini / 通义千问 VL / 智谱 GLM-4V）".to_string());
+    }
+    if image_data_url.trim().is_empty() {
+        return Err("请粘贴或上传一张图片".to_string());
+    }
+    let data_url = if image_data_url.starts_with("data:") {
+        image_data_url.to_string()
+    } else {
+        format!("data:image/png;base64,{}", image_data_url)
+    };
+
+    let endpoint = if base_url.ends_with("/chat/completions") {
+        base_url.to_string()
+    } else {
+        format!("{}/chat/completions", base_url)
+    };
+
+    let client = build_http_client(proxy_url, Duration::from_secs(45))?;
+    let mut req = client.post(&endpoint).header("Content-Type", "application/json");
+    if !api_key.is_empty() {
+        req = req.header("Authorization", format!("Bearer {}", api_key));
+    }
+
+    let resp = req
+        .json(&json!({
+            "model": vision_model,
+            "temperature": 0.1,
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "请精确识别并提取这张图片中的所有文字内容。保持原有段落和代码/公式结构，不要添加任何额外说明、前缀或翻译，只输出识别到的原文。"
+                        },
+                        {
+                            "type": "image_url",
+                            "image_url": { "url": data_url }
+                        }
+                    ]
+                }
+            ]
+        }))
+        .send()
+        .await
+        .map_err(|e| format!("AI 视觉 OCR 请求失败: {}", e))?;
+
+    let status = resp.status();
+    let body_text = resp.text().await.unwrap_or_default();
+    if !status.is_success() {
+        let detail = serde_json::from_str::<Value>(&body_text)
+            .ok()
+            .and_then(|v| {
+                v.get("error")
+                    .and_then(|e| e.get("message"))
+                    .or_else(|| v.get("message"))
+                    .and_then(|m| m.as_str())
+                    .map(|s| s.to_string())
+            })
+            .unwrap_or_else(|| body_text.chars().take(140).collect());
+        return Err(format!(
+            "AI 视觉 OCR 失败 (HTTP {}){}",
+            status.as_u16(),
+            if detail.is_empty() {
+                String::new()
+            } else {
+                format!(": {}", detail)
+            }
+        ));
+    }
+
+    let data: Value =
+        serde_json::from_str(&body_text).map_err(|_| "AI 视觉 OCR 响应解析失败".to_string())?;
+    let text = data
+        .pointer("/choices/0/message/content")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+
+    Ok(json!({
+        "mode": "ai",
+        "engine": format!("AI 视觉 OCR ({})", vision_model),
+        "text": text,
+        "latencyMs": t0.elapsed().as_millis() as u64
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ocr_preprocessors_upscale_small_crops_and_pad() {
+        let small = RgbImage::from_pixel(200, 50, Rgb([245, 245, 245]));
+        let w_out = prepare_image_for_winrt_ocr(&small);
+        assert_eq!(w_out.width(), 200 * 3 + 24 * 2);
+        assert_eq!(w_out.height(), 50 * 3 + 24 * 2);
+
+        let r_out = prepare_image_for_rapid_ocr(&small);
+        assert_eq!(r_out.width(), 200 * 2 + 16 * 2);
+        assert_eq!(r_out.height(), 50 * 2 + 16 * 2);
+    }
+}

@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Default capabilities for PopTrans","local":true,"windows":["main","snip"],"permissions":["core:default","core:window:allow-show","core:window:allow-hide","core:window:allow-set-focus","core:window:allow-start-dragging","core:window:allow-start-resize-dragging","core:event:default","opener:default","autostart:default"]}}

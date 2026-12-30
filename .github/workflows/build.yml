@@ -1,0 +1,122 @@
+name: Build & Release PopTrans (Tauri 2)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      create_release:
+        description: '构建完成后发布到 GitHub Release'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  prepare:
+    name: Prepare Version & Notes
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      should_release: ${{ steps.meta.outputs.should_release }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract version
+        id: meta
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          TAG="v${VERSION}"
+          if [ "${{ github.ref_type }}" = "tag" ]; then
+            TAG="${{ github.ref_name }}"
+          fi
+          SHOULD_RELEASE="false"
+          if [ "${{ github.event_name }}" = "push" ] || [ "${{ inputs.create_release }}" = "true" ]; then
+            SHOULD_RELEASE="true"
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "should_release=${SHOULD_RELEASE}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build (${{ matrix.label }})
+    needs: prepare
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: Windows x64
+            platform: windows-latest
+            target: x86_64-pc-windows-msvc
+            os_kind: windows
+            arch: x64
+          - label: macOS Apple Silicon
+            platform: macos-latest
+            target: aarch64-apple-darwin
+            os_kind: macos
+            arch: aarch64
+          - label: macOS Intel
+            platform: macos-latest
+            target: x86_64-apple-darwin
+            os_kind: macos
+            arch: x64
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+          shared-key: ${{ matrix.target }}
+
+      - name: Build Windows portable ZIP
+        if: matrix.os_kind == 'windows'
+        shell: pwsh
+        run: |
+          cargo build --release --manifest-path src-tauri/Cargo.toml --target ${{ matrix.target }}
+          $ver = '${{ needs.prepare.outputs.version }}'
+          $stage = "release-assets/PopTrans-v$ver-win-x64"
+          New-Item -ItemType Directory -Path $stage -Force | Out-Null
+          Copy-Item "src-tauri/target/${{ matrix.target }}/release/PopTrans.exe" "$stage/PopTrans.exe" -Force
+          Compress-Archive -Path $stage -DestinationPath "release-assets/PopTrans-v$ver-win-x64.zip" -Force
+          Remove-Item $stage -Recurse -Force
+
+      - name: Build macOS DMG & App
+        if: matrix.os_kind == 'macos'
+        shell: bash
+        run: |
+          cargo install tauri-cli --locked --version '^2'
+          cargo tauri build --target ${{ matrix.target }} --config src-tauri/tauri.macos.conf.json
+          mkdir -p release-assets
+          VER="${{ needs.prepare.outputs.version }}"
+          DMG=$(ls src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg | head -n 1)
+          cp -f "$DMG" "release-assets/PopTrans-v${VER}-macos-${{ matrix.arch }}.dmg"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assets-${{ matrix.target }}
+          path: release-assets/*
+
+  publish:
+    name: Publish GitHub Release
+    needs: [prepare, build]
+    if: needs.prepare.outputs.should_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: assets-*
+          path: dist-assets
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.prepare.outputs.tag }}
+          name: PopTrans ${{ needs.prepare.outputs.tag }} (Rust + Tauri 2 · Win & macOS)
+          files: dist-assets/*
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

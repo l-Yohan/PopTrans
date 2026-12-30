@@ -2,6 +2,14 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.2.0] - 2026-12-30
+
+- 全面重构为 Rust + Tauri 2 跨平台原生架构（支持 Windows + macOS），安装包体积由 110 MB 锐减至约 3 MB，彻底告别百兆 Electron
+- 优化截图 OCR 识别精度（WinRT 3x 放大锐化预处理 + 可选 data/rapidocr PP-OCRv4 后台常驻预热）与浮窗焦点稳定性（免疫 Win+V 剪贴板/输入法浮层及设置抽屉模态锁）
+- 翻译框默认取消粗体，新增字号/字重/行距/字体实时可调与无边框窗口 8 向自由拉伸（自动记住尺寸）
+- 新增全局热键冲突检测与多处醒目提示（主窗口横幅、底部热键栏、设置中心全局热键页「重新检测」与系统托盘菜单/悬停提示）
+- 提供旧版 Lite 与旧版 Electron Full 应用内一键无缝原地升级兼容包，自动保留 data 配置/历史、迁移旧版 PP-OCRv4 并清理旧版残留运行库
+
 ## [v3.1.0] - 2026-12-30
 
 - 修复 Lite 轻量版空白窗口与稳定性问题：WebView2 显式绕过 app.poptrans.local 代理并支持 app.poptrans.local -> file:/// -> NavigateToString 三级回退，过滤 OperationCanceled 防连环误报且冷启动超时放宽至 5s，补充剪贴板原生兜底

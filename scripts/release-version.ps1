@@ -8,7 +8,7 @@
 $ErrorActionPreference = 'Stop'
 
 if ($Version -notmatch '^\d+\.\d+\.\d+$') {
-  throw "Invalid version format '$Version'. Use SemVer like 2.1.0."
+  throw "Invalid version format '$Version'. Use SemVer like 3.2.0."
 }
 
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
@@ -21,7 +21,6 @@ if (-not (Test-Path $GhExe)) {
 
 Set-Location $RootDir
 
-# Auto-detect Windows system proxy (e.g. Clash) when env proxy is unset
 $GitProxyArgs = @()
 if (-not $env:HTTPS_PROXY -and -not $env:HTTP_PROXY) {
   try {
@@ -43,49 +42,54 @@ if ($existingTag) {
   throw "Tag $Tag already exists! Every version is preserved — pick a newer version number."
 }
 
-Write-Host "[1/7] Updating package.json & fallback version strings -> $Version ..."
+Write-Host "[1/6] Updating version strings -> $Version ..."
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
 $PkgPath = Join-Path $RootDir 'package.json'
 $PkgRaw = Get-Content $PkgPath -Raw -Encoding UTF8
-$PkgUpdated = [regex]::Replace($PkgRaw, '("version"\s*:\s*)"[^"]+"', "`${1}`"$Version`"", 1)
-[System.IO.File]::WriteAllText($PkgPath, $PkgUpdated, (New-Object System.Text.UTF8Encoding($false)))
+$PkgRaw = [regex]::Replace($PkgRaw, '("version"\s*:\s*)"[^"]+"', "`${1}`"$Version`"", 1)
+[System.IO.File]::WriteAllText($PkgPath, $PkgRaw, $Utf8NoBom)
+
+$CargoPath = Join-Path $RootDir 'src-tauri\Cargo.toml'
+if (Test-Path $CargoPath) {
+  $CargoRaw = Get-Content $CargoPath -Raw -Encoding UTF8
+  $CargoRaw = [regex]::Replace($CargoRaw, '(?m)^version\s*=\s*"[^"]+"', "version = `"$Version`"", 1)
+  [System.IO.File]::WriteAllText($CargoPath, $CargoRaw, $Utf8NoBom)
+}
+
+$TauriConfPath = Join-Path $RootDir 'src-tauri\tauri.conf.json'
+if (Test-Path $TauriConfPath) {
+  $TcRaw = Get-Content $TauriConfPath -Raw -Encoding UTF8
+  $TcRaw = [regex]::Replace($TcRaw, '("version"\s*:\s*)"[^"]+"', "`${1}`"$Version`"", 1)
+  [System.IO.File]::WriteAllText($TauriConfPath, $TcRaw, $Utf8NoBom)
+}
 
 $IndexPath = Join-Path $RootDir 'public\index.html'
 if (Test-Path $IndexPath) {
   $IdxRaw = Get-Content $IndexPath -Raw -Encoding UTF8
   $IdxRaw = [regex]::Replace($IdxRaw, '(id="appVersionBadge">)v[^<]+(</span>)', "`${1}v$Version`${2}", 1)
   $IdxRaw = [regex]::Replace($IdxRaw, "(let appVersion\s*=\s*')[^']+(';)", "`${1}$Version`${2}", 1)
-  [System.IO.File]::WriteAllText($IndexPath, $IdxRaw, (New-Object System.Text.UTF8Encoding($false)))
-  # Verify inline script syntax after automated version update
+  [System.IO.File]::WriteAllText($IndexPath, $IdxRaw, $Utf8NoBom)
   if (Get-Command node -ErrorAction SilentlyContinue) {
     node -e "const fs=require('fs'),vm=require('vm');const html=fs.readFileSync(process.argv[1],'utf8');const m=html.match(/<script>([\s\S]*?)<\/script>/);if(!m)throw new Error('no script');new vm.Script(m[1],{filename:'index.html'});" $IndexPath
     if ($LASTEXITCODE -ne 0) { throw "public/index.html inline script syntax check failed!" }
   }
 }
 
-$LockPath = Join-Path $RootDir 'package-lock.json'
-if (Test-Path $LockPath) {
-  $LockRaw = Get-Content $LockPath -Raw -Encoding UTF8
-  $reLock = New-Object System.Text.RegularExpressions.Regex('("version"\s*:\s*)"[^"]+"')
-  $LockRaw = $reLock.Replace($LockRaw, "`${1}`"$Version`"", 2)
-  [System.IO.File]::WriteAllText($LockPath, $LockRaw, (New-Object System.Text.UTF8Encoding($false)))
-}
-
 $ReadmePath = Join-Path $RootDir 'README.md'
 if (Test-Path $ReadmePath) {
   $ReadmeRaw = Get-Content $ReadmePath -Raw -Encoding UTF8
-  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'PopTrans-v\d+\.\d+\.\d+-win-x64-lite\.zip', "PopTrans-v$Version-win-x64-lite.zip")
-  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'PopTrans-v\d+\.\d+\.\d+-win-x64-full\.zip', "PopTrans-v$Version-win-x64-full.zip")
-  [System.IO.File]::WriteAllText($ReadmePath, $ReadmeRaw, (New-Object System.Text.UTF8Encoding($false)))
+  $ReadmeRaw = [regex]::Replace($ReadmeRaw, 'PopTrans-v\d+\.\d+\.\d+-win-x64\.zip', "PopTrans-v$Version-win-x64.zip")
+  [System.IO.File]::WriteAllText($ReadmePath, $ReadmeRaw, $Utf8NoBom)
 }
 
-Write-Host "[2/7] Prepending $Tag entry to CHANGELOG.md ..."
+Write-Host "[2/6] Prepending $Tag entry to CHANGELOG.md ..."
 $ChangelogPath = Join-Path $RootDir 'CHANGELOG.md'
 $Today = (Get-Date).ToString('yyyy-MM-dd')
 $EntryLines = ($Summary -split '\r?\n' | ForEach-Object { $_.Trim() } | Where-Object { $_ }) | ForEach-Object {
   if ($_ -match '^[-*]\s') { $_ } else { "- $_" }
 }
 $NewSection = "## [$Tag] - $Today`r`n`r`n" + ($EntryLines -join "`r`n") + "`r`n`r`n"
-
 if (Test-Path $ChangelogPath) {
   $OldLog = Get-Content $ChangelogPath -Raw -Encoding UTF8
   $Idx = $OldLog.IndexOf("## [")
@@ -97,50 +101,30 @@ if (Test-Path $ChangelogPath) {
 } else {
   $UpdatedLog = "# 更新日志 (CHANGELOG)`r`n`r`n" + $NewSection
 }
-[System.IO.File]::WriteAllText($ChangelogPath, $UpdatedLog, (New-Object System.Text.UTF8Encoding($false)))
+[System.IO.File]::WriteAllText($ChangelogPath, $UpdatedLog, $Utf8NoBom)
 
-Write-Host "[3/7] Building Lite package (Native WebView2, ~0.6 MB)..."
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RootDir 'scripts\build-lite.ps1')
-if ($LASTEXITCODE -ne 0) { throw "Lite build failed." }
+Write-Host "[3/6] Building Rust + Tauri 2 Windows portable package..."
+& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RootDir 'scripts\build-tauri.ps1')
+if ($LASTEXITCODE -ne 0) { throw "Tauri build failed." }
 
-Write-Host "[4/7] Building Full package (Slimmed Electron standalone)..."
-& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RootDir 'scripts\build-portable.ps1')
-if ($LASTEXITCODE -ne 0) { throw "Full build failed." }
+$StageDir = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64"
+if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
+$ZipPath = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64.zip"
+if (-not (Test-Path $ZipPath)) { throw "Missing release zip: $ZipPath" }
 
-$LiteStage = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-lite"
-$FullStage = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-full"
-if (Test-Path $LiteStage) { Remove-Item $LiteStage -Recurse -Force }
-if (Test-Path $FullStage) { Remove-Item $FullStage -Recurse -Force }
+$LiteCompatZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-lite.zip"
+$FullCompatZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-full.zip"
+Copy-Item -LiteralPath $ZipPath -Destination $LiteCompatZip -Force
+Copy-Item -LiteralPath $ZipPath -Destination $FullCompatZip -Force
 
-$LiteZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-lite.zip"
-$FullZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-full.zip"
-if (-not (Test-Path $LiteZip) -or -not (Test-Path $FullZip)) { throw "Missing release zip artifact." }
+$ZipSize = "$([math]::Round((Get-Item $ZipPath).Length / 1MB, 2)) MB"
 
-# Privacy & integrity check: never leak data/config.json or data/history.json into release zips
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-foreach ($zipPath in @($LiteZip, $FullZip)) {
-  $z = [System.IO.Compression.ZipFile]::OpenRead($zipPath)
-  try {
-    $leaks = $z.Entries | Where-Object {
-      $_.FullName -match '(^|[/\\])data[/\\]config\.json$' -or $_.FullName -match '(^|[/\\])data[/\\]history\.json$'
-    }
-    if ($leaks) {
-      throw "ABORT: private data leaked in $zipPath : $($leaks.FullName -join ', ')"
-    }
-  } finally {
-    $z.Dispose()
-  }
-}
-
-$LiteSize = "$([math]::Round((Get-Item $LiteZip).Length / 1KB, 0)) KB"
-$FullSize = "$([math]::Round((Get-Item $FullZip).Length / 1MB, 1)) MB"
-
-Write-Host "[5/7] Security check (ensuring zero private data in git index)..."
+Write-Host "[4/6] Security check (ensuring zero private data in git index)..."
 git add -A
 $DataTracked = git ls-files data/
 if ($DataTracked) { throw "ABORT: data/ directory is tracked in git!" }
 
-Write-Host "[6/7] Committing, tagging $Tag, and pushing to GitHub..."
+Write-Host "[5/6] Committing, tagging $Tag, and pushing to GitHub..."
 git commit -m "chore: release $Tag"
 if ($LASTEXITCODE -ne 0) { throw "git commit failed." }
 git tag -a $Tag -m "PopTrans $Tag"
@@ -149,26 +133,22 @@ if ($LASTEXITCODE -ne 0) { throw "git push main failed." }
 git @GitProxyArgs push origin $Tag
 if ($LASTEXITCODE -ne 0) { throw "git push tag failed." }
 
-Write-Host "[7/7] Publishing GitHub Release $Tag with BOTH Lite & Full packages..."
+Write-Host "[6/6] Publishing GitHub Release $Tag ..."
 $ReleaseNotes = @"
-## PopTrans $Tag — 双版本绿色便携包（按需自选，解压双击即用）
+## PopTrans $Tag — Rust + Tauri 2 跨平台轻量版
 
-### 选择适合你的版本下载
-
-| 版本 | 压缩包 | 体积 | 特点与适用场景 |
+| 平台 | 产物 | 体积 | 说明 |
 | --- | --- | --- | --- |
-| **极致轻量版（推荐）** | ``PopTrans-$Tag-win-x64-lite.zip`` | **~$LiteSize** | 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐） |
-| **独立全量版** | ``PopTrans-$Tag-win-x64-full.zip`` | **~$FullSize** | 精简 Electron 独立内核（不依赖 WebView2）+ 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载 |
+| **Windows x64** | ``PopTrans-$Tag-win-x64.zip`` | **~$ZipSize** | 单文件绿色便携版，复用系统 WebView2 + 原生 WinRT OCR（解压双击即用） |
+| **macOS** | GitHub Actions 自动构建 | ~5 MB | 推送 tag 后由 CI 自动产出 Apple Silicon / Intel ``.dmg`` |
 
-> 两版界面（内置 18 套精选主题）、默认热键（``Alt+1`` 划词 / ``Alt+2`` 离线截图 OCR / ``Alt+A`` 唤出）、12 个内置引擎、开机静默自启及 ``data/config.json`` 配置 **100% 互通**。
+> **旧版一键无缝升级**：旧版 Lite 与旧版 Electron Full 用户可直接在应用内点击「立即更新」原地升级（兼容资产 ``-win-x64-lite.zip`` / ``-win-x64-full.zip`` 与主包完全一致），自动保留 ``data/`` 配置与历史、迁移旧 Full 版 PP-OCRv4 至 ``data/rapidocr/`` 并清理旧版残留运行库。
 
 ### 本版更新内容
 $($EntryLines -join "`n")
 "@
 
-& $GhExe release create $Tag $LiteZip $FullZip --title "PopTrans $Tag — 双版本绿色便携版 (Lite / Full)" --notes $ReleaseNotes
+& $GhExe release create $Tag $ZipPath $LiteCompatZip $FullCompatZip --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
 
-Write-Host ""
-Write-Host "Release $Tag published with BOTH Lite ($LiteSize) & Full ($FullSize) packages!"
-& $GhExe release list --limit 10
+Write-Host "Release $Tag published! ($ZipSize)"

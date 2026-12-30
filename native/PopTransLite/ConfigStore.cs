@@ -5,7 +5,7 @@ using System.IO;
 using System.Text;
 using System.Web.Script.Serialization;
 
-namespace WinBobLite
+namespace PopTransLite
 {
     static class JsonUtil
     {
@@ -95,7 +95,7 @@ namespace WinBobLite
             }
             catch
             {
-                string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "WinBob", "data");
+                string fallback = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PopTrans", "data");
                 Directory.CreateDirectory(fallback);
                 return fallback;
             }

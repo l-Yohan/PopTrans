@@ -190,7 +190,7 @@ const server = http.createServer(async (req, res) => {
       const pkg = require('./package.json');
       return sendJson(res, 200, {
         version: pkg.version || '2.0.0',
-        releasesUrl: 'https://github.com/l-Yohan/WinBob/releases',
+        releasesUrl: 'https://github.com/l-Yohan/PopTrans/releases',
         plugins: getPluginsMetadata(cfg.general?.pluginOrder),
         config: cfg,
         history: loadHistory(),
@@ -288,5 +288,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`\n  WinBob 本地翻译服务已启动: http://${HOST}:${PORT}\n`);
+  console.log(`\n  PopTrans 本地翻译服务已启动: http://${HOST}:${PORT}\n`);
 });

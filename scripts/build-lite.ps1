@@ -4,7 +4,7 @@ $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Pkg = Get-Content (Join-Path $RootDir 'package.json') -Raw | ConvertFrom-Json
 $Version = $Pkg.version
 $DistDir = Join-Path $RootDir 'dist'
-$StageName = "WinBob-v$Version-win-x64-lite"
+$StageName = "PopTrans-v$Version-win-x64-lite"
 $StageDir = Join-Path $DistDir $StageName
 $ZipPath = Join-Path $DistDir "$StageName.zip"
 
@@ -30,8 +30,8 @@ if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 if (Test-Path $ZipPath) { Remove-Item $ZipPath -Force }
 New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
-# Convert assets/icon.png -> temporary .ico so WinBob.exe has our crisp icon in Windows Explorer!
-$IcoPath = Join-Path $WvCache 'winbob.ico'
+# Convert assets/icon.png -> temporary .ico so PopTrans.exe has our crisp icon in Windows Explorer!
+$IcoPath = Join-Path $WvCache 'poptrans.ico'
 $IconPng = Join-Path $RootDir 'assets\icon.png'
 if (Test-Path $IconPng) {
   Add-Type -AssemblyName System.Drawing
@@ -52,21 +52,21 @@ if (Test-Path $IconPng) {
   $bw.Dispose(); $ms.Dispose()
 }
 
-Write-Host "[1/4] Compiling native WebView2 WinBob.exe (Lite)..."
+Write-Host "[1/4] Compiling native WebView2 PopTrans.exe (Lite)..."
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
 $wm = 'C:\Windows\System32\WinMetadata'
-$OutExe = Join-Path $StageDir 'WinBob.exe'
-$SrcDir = Join-Path $RootDir 'native\WinBobLite'
+$OutExe = Join-Path $StageDir 'PopTrans.exe'
+$SrcDir = Join-Path $RootDir 'native\PopTransLite'
 
-# Embed real version metadata into WinBob.exe Windows Properties
+# Embed real version metadata into PopTrans.exe Windows Properties
 $AsmInfoPath = Join-Path $WvCache 'AssemblyInfo.cs'
 $AsmVer = "$Version.0"
 $AsmInfo = @"
 using System.Reflection;
-[assembly: AssemblyTitle("WinBob")]
-[assembly: AssemblyDescription("WinBob Lite - Ultra-Fast Desktop Translator & Native OCR")]
-[assembly: AssemblyProduct("WinBob Lite")]
+[assembly: AssemblyTitle("PopTrans")]
+[assembly: AssemblyDescription("PopTrans Lite - Ultra-Fast Desktop Translator & Native OCR")]
+[assembly: AssemblyProduct("PopTrans Lite")]
 [assembly: AssemblyVersion("$AsmVer")]
 [assembly: AssemblyFileVersion("$AsmVer")]
 "@
@@ -100,7 +100,7 @@ $cscArgs = @(
 if (Test-Path $IcoPath) { $cscArgs = @("/win32icon:$IcoPath") + $cscArgs }
 
 & $csc @cscArgs
-if ($LASTEXITCODE -ne 0) { throw "Failed to compile WinBob Lite." }
+if ($LASTEXITCODE -ne 0) { throw "Failed to compile PopTrans Lite." }
 
 Write-Host "[2/4] Copying lightweight WebView2 runtime bridge & UI assets..."
 Copy-Item $CoreDll $StageDir -Force
@@ -111,15 +111,15 @@ Copy-Item (Join-Path $RootDir 'assets') (Join-Path $StageDir 'assets') -Recurse 
 [System.IO.File]::WriteAllText((Join-Path $StageDir 'version.txt'), $Version, (New-Object System.Text.UTF8Encoding($false)))
 
 $Guide = @"
-WinBob v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
+PopTrans v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
 ==============================================================
 
 【特点】
 - 体积不到 1 MB！复用 Windows 10/11 系统自带 Edge WebView2 内核，单进程、内存更低、启动更快。
-- 完整保留液态水滴玻璃 UI、7 套主题、译文排序、12 个内置引擎、全局划词与 35ms 原生离线截图 OCR。
+- 完整保留 18 套精选主题、译文排序、12 个内置引擎、全局划词与 35ms 原生离线截图 OCR。
 - 绿色便携：配置、历史与缓存均保存在同目录 data\ 文件夹内，与 Full 全量版配置 100% 互通。
 
-【默认全局快捷键】（可在界面右上角「热键」自定义）
+【默认全局快捷键】（可在界面右上角设置图标「全局热键」自定义）
 - Alt + 1 ：全局划词翻译
 - Alt + 2 ：全局框选截图 OCR 翻译
 - Alt + A ：全局唤出 / 隐藏翻译浮窗
@@ -127,7 +127,7 @@ WinBob v$Version — 极致轻量版 (Lite · Windows 原生 WebView2)
 - Esc     ：隐藏浮窗
 
 【说明】
-- Win11 及常规更新后的 Win10 均已预装 WebView2，双击 WinBob.exe 即可直接运行。
+- Win11 及常规更新后的 Win10 均已预装 WebView2，双击 PopTrans.exe 即可直接运行。
 - 如极少数精简版旧系统提示缺少 WebView2，可按提示一键安装，或改下载同版本 Full 全量独立版。
 "@
 [System.IO.File]::WriteAllText((Join-Path $StageDir '使用说明.txt'), $Guide, (New-Object System.Text.UTF8Encoding($false)))

@@ -19,7 +19,7 @@ module.exports = {
   badge: 'API Key · 20万/天免费',
   iconText: '牛',
   iconClass: 'niutrans',
-  description: 'Bob 最受欢迎的国内引擎之一，支持 450+ 语种，每天 20 万字符免费额度',
+  description: '国内高口碑翻译引擎，支持 450+ 语种，每天 20 万字符免费额度',
   requiresKey: true,
   fields: [
     {

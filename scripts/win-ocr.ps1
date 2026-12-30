@@ -19,7 +19,7 @@ try {
       exit 0
     }
     $img = [System.Windows.Forms.Clipboard]::GetImage()
-    $tempClipFile = Join-Path ([System.IO.Path]::GetTempPath()) ("winbob_clip_" + [Guid]::NewGuid().ToString("N") + ".png")
+    $tempClipFile = Join-Path ([System.IO.Path]::GetTempPath()) ("poptrans_clip_" + [Guid]::NewGuid().ToString("N") + ".png")
     $img.Save($tempClipFile, [System.Drawing.Imaging.ImageFormat]::Png)
     $img.Dispose()
     $ImagePath = $tempClipFile

@@ -14,7 +14,7 @@ module.exports = {
   badge: 'Token · 中英日地道',
   iconText: '彩',
   iconClass: 'caiyun',
-  description: 'Bob 经典必装引擎，中/英/日互译流畅自然，国内直连极快',
+  description: '经典必装翻译引擎，中/英/日互译流畅自然，国内直连极快',
   requiresKey: true,
   fields: [
     {
@@ -47,7 +47,7 @@ module.exports = {
       body: {
         source: text.split('\n'),
         trans_type: `${src}2${dst}`,
-        request_id: `winbob_${Date.now()}`,
+        request_id: `poptrans_${Date.now()}`,
         detect: src === 'auto'
       },
       timeoutMs: 12000,

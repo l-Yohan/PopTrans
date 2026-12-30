@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
-contextBridge.exposeInMainWorld('winbob', {
+contextBridge.exposeInMainWorld('poptrans', {
   isDesktop: true,
   bootstrap: () => ipcRenderer.invoke('app:bootstrap'),
   saveConfig: (patch) => ipcRenderer.invoke('config:save', patch),

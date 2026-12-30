@@ -1,9 +1,9 @@
 /**
- * WinBob 自定义翻译插件模板（类似 Bob 的 .bobplugin）
+ * PopTrans 自定义翻译插件模板
  *
  * 使用方法：
- * 1. 复制本文件并改名为 xxx.js（去掉开头的下划线 _），放到 D:\WinBob\plugins\custom\ 目录
- * 2. 在 WinBob 界面点击「插件 / Key」->「刷新插件」，即可自动识别并支持在界面填写 AppKey 和开关！
+ * 1. 复制本文件并改名为 xxx.js（去掉开头的下划线 _），放到 custom-plugins（便携版）或 plugins/custom（源码版）目录
+ * 2. 在 PopTrans 界面点击右上角设置图标 ->「翻译插件」->「刷新插件」，即可自动识别并支持在界面填写 AppKey 和开关！
  */
 
 const { rawRequest } = require('../../lib/httpClient');

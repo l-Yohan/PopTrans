@@ -11,12 +11,12 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-namespace WinBobLite
+namespace PopTransLite
 {
     class MainForm : Form
     {
         public static readonly string APP_VERSION = LoadAppVersion();
-        public const string RELEASES_URL = "https://github.com/l-Yohan/WinBob/releases";
+        public const string RELEASES_URL = "https://github.com/l-Yohan/PopTrans/releases";
 
         static string LoadAppVersion()
         {
@@ -112,7 +112,7 @@ namespace WinBobLite
             _isPinned = JsonUtil.GetBool(gen, "alwaysOnTop", false);
             Size dims = GetConfiguredSize(gen);
 
-            Text = "WinBob";
+            Text = "PopTrans";
             FormBorderStyle = FormBorderStyle.None;
             StartPosition = FormStartPosition.Manual;
             Size = dims;
@@ -207,7 +207,7 @@ namespace WinBobLite
         {
             _tray = new NotifyIcon
             {
-                Text = "WinBob v" + APP_VERSION + " (Lite) — 极速液态玻璃翻译器",
+                Text = "PopTrans v" + APP_VERSION + " (Lite) — 极速划词翻译器",
                 Visible = true
             };
             string trayPng = Path.Combine(ConfigStore.AppDir, "assets", "tray.png");
@@ -236,7 +236,7 @@ namespace WinBobLite
             string scOcr = JsonUtil.GetStr(sc, "ocrModal", "Alt+2");
 
             var menu = new ContextMenuStrip();
-            menu.Items.Add("唤出 / 隐藏 WinBob (" + scFocus + ")", null, (s, e) => { if (Visible) HidePopup(); else ShowPopup(false, true, true, null); });
+            menu.Items.Add("唤出 / 隐藏 PopTrans (" + scFocus + ")", null, (s, e) => { if (Visible) HidePopup(); else ShowPopup(false, true, true, null); });
             menu.Items.Add("全局划词翻译 (" + scSel + ")", null, (s, e) => TriggerSelectionTranslate());
             menu.Items.Add("全局截图 OCR (" + scOcr + ")", null, (s, e) => TriggerSnipOcr());
             menu.Items.Add(new ToolStripSeparator());
@@ -300,7 +300,7 @@ namespace WinBobLite
                     });
                 });
             }
-            menu.Items.Add("退出 WinBob", null, (s, e) => QuitApp());
+            menu.Items.Add("退出 PopTrans", null, (s, e) => QuitApp());
 
             if (_tray.ContextMenuStrip != null) _tray.ContextMenuStrip.Dispose();
             _tray.ContextMenuStrip = menu;
@@ -586,7 +586,7 @@ namespace WinBobLite
             core.Settings.IsZoomControlEnabled = false;
 
             string publicDir = Path.Combine(ConfigStore.AppDir, "public");
-            core.SetVirtualHostNameToFolderMapping("app.winbob.local", publicDir, CoreWebView2HostResourceAccessKind.Allow);
+            core.SetVirtualHostNameToFolderMapping("app.poptrans.local", publicDir, CoreWebView2HostResourceAccessKind.Allow);
 
             string bridgeScript = @"
 (function(){
@@ -623,7 +623,7 @@ namespace WinBobLite
     });
   }
 
-  window.winbob = {
+  window.poptrans = {
     isDesktop: true,
     isWebView2: true,
     bootstrap: () => invoke('bootstrap'),
@@ -663,7 +663,7 @@ namespace WinBobLite
                     else ShowPopup(false, true, true, null);
                 }
             };
-            core.Navigate("https://app.winbob.local/index.html");
+            core.Navigate("https://app.poptrans.local/index.html");
         }
 
         void PostWebMessage(object obj)
@@ -1043,8 +1043,8 @@ namespace WinBobLite
                 var res = MessageBox.Show(
                     "检测到当前系统未安装 Microsoft Edge WebView2 运行时。\n\n"
                     + "你可以点击「确定」前往微软官网安装（仅需几秒），\n"
-                    + "或者回到 GitHub Releases 下载独立全量版（WinBob-full.zip）。",
-                    "WinBob Lite — 需要 WebView2 运行时",
+                    + "或者回到 GitHub Releases 下载独立全量版（PopTrans-full.zip）。",
+                    "PopTrans Lite — 需要 WebView2 运行时",
                     MessageBoxButtons.OKCancel,
                     MessageBoxIcon.Information);
                 if (res == DialogResult.OK)
@@ -1054,9 +1054,9 @@ namespace WinBobLite
                 return;
             }
 
-            uint wakeMsg = NativeServices.RegisterWindowMessage("WinBob_Lite_Wake_Message");
+            uint wakeMsg = NativeServices.RegisterWindowMessage("PopTrans_Lite_Wake_Message");
             bool createdNew;
-            using (var mutex = new Mutex(true, "Local\\WinBob_Lite_SingleInstance", out createdNew))
+            using (var mutex = new Mutex(true, "Local\\PopTrans_Lite_SingleInstance", out createdNew))
             {
                 if (!createdNew)
                 {
@@ -1098,7 +1098,7 @@ namespace WinBobLite
             using (var font = new Font("Microsoft YaHei UI", 20))
             {
                 gr.Clear(Color.White);
-                gr.DrawString("WinBob Lite 极速测试", font, Brushes.Black, 15, 30);
+                gr.DrawString("PopTrans Lite 极速测试", font, Brushes.Black, 15, 30);
                 var ocr1 = NativeServices.RecognizeBitmap(bmp);
                 var ocr2 = NativeServices.RecognizeBitmap(bmp);
                 Console.WriteLine("OCR warm (" + ocr2["latencyMs"] + "ms): " + ocr2["text"]);

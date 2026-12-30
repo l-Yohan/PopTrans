@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>WinBob — 极速液态水滴玻璃翻译器</title>
+  <title>PopTrans — 极速划词与截图 OCR 翻译器</title>
   <style>
     /* =========================================================
        7 Built-in Liquid Droplet Glass & Minimalist Theme Presets (Zero-Lag GPU)
@@ -1800,7 +1800,7 @@
               <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
             </svg>
           </div>
-          <span class="brand-title">WinBob</span>
+          <span class="brand-title">PopTrans</span>
           <span class="live-pulse" id="livePulse" title="就绪"></span>
         </div>
 
@@ -1943,8 +1943,8 @@
       <aside class="drawer-panel" id="pluginsDrawer">
         <div class="drawer-header">
           <div class="drawer-title" style="display:flex; align-items:center; gap:6px;">
-            <span>WinBob 设置中心</span>
-            <span class="brand-badge" id="appVersionBadge">v2.4.0</span>
+            <span>PopTrans 设置中心</span>
+            <span class="brand-badge" id="appVersionBadge">v3.0.0</span>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <button class="cfg-toggle-btn" id="reloadPluginsBtn" title="重新扫描外部自定义插件目录">刷新插件</button>
@@ -2022,33 +2022,33 @@
     // =========================================================
     // Dual-Mode Backend Adapter (Direct Electron IPC < 0.3ms OR Web HTTP)
     // =========================================================
-    const IS_DESKTOP = Boolean(window.winbob && window.winbob.isDesktop);
+    const IS_DESKTOP = Boolean(window.poptrans && window.poptrans.isDesktop);
     document.body.classList.add(IS_DESKTOP ? 'is-desktop' : 'is-web');
-    if (window.winbob && window.winbob.isWebView2) document.body.classList.add('is-webview2');
+    if (window.poptrans && window.poptrans.isWebView2) document.body.classList.add('is-webview2');
 
     const Backend = {
       async bootstrap() {
-        if (IS_DESKTOP) return window.winbob.bootstrap();
+        if (IS_DESKTOP) return window.poptrans.bootstrap();
         return (await fetch('/api/bootstrap')).json();
       },
       async saveConfig(patch) {
-        if (IS_DESKTOP) return window.winbob.saveConfig(patch);
+        if (IS_DESKTOP) return window.poptrans.saveConfig(patch);
         return (await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(patch) })).json();
       },
       async testPlugin(payload) {
-        if (IS_DESKTOP) return window.winbob.testPlugin(payload);
+        if (IS_DESKTOP) return window.poptrans.testPlugin(payload);
         return (await fetch('/api/plugin/test', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
       },
       async clearHistory() {
-        if (IS_DESKTOP) return window.winbob.clearHistory();
+        if (IS_DESKTOP) return window.poptrans.clearHistory();
         return (await fetch('/api/history', { method: 'DELETE' })).json();
       },
       async runOcr(payload) {
-        if (IS_DESKTOP) return window.winbob.runOcr(payload);
+        if (IS_DESKTOP) return window.poptrans.runOcr(payload);
         return (await fetch('/api/ocr', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) })).json();
       },
       async startSnip() {
-        if (IS_DESKTOP) return window.winbob.startSnip();
+        if (IS_DESKTOP) return window.poptrans.startSnip();
         return (await fetch('/api/ocr/snip', { method: 'POST' })).json();
       }
     };
@@ -2064,7 +2064,7 @@
     const THEME_STYLES = [
       // 11 Modern themes (recommended)
       { id: 'warm-paper', group: 'modern', name: '暖纸书卷', sub: '杂志纸感 · 低眩光浅色', shell: '#F6F3EC', head: '#EFEAE0', card: '#FFFDF9', accent: '#C96442', text: '#292524' },
-      { id: 'macos-native', group: 'modern', name: '原生白瓷', sub: 'macOS Bob · 纯净浅色', shell: '#F2F2F7', head: '#FBFBFD', card: '#FFFFFF', accent: '#007AFF', text: '#1D1D1F' },
+      { id: 'macos-native', group: 'modern', name: '原生白瓷', sub: 'macOS 原生 · 纯净浅色', shell: '#F2F2F7', head: '#FBFBFD', card: '#FFFFFF', accent: '#007AFF', text: '#1D1D1F' },
       { id: 'linear-graphite', group: 'modern', name: '线性暗墨', sub: 'Linear / Raycast · 深色', shell: '#121316', head: '#16171B', card: '#1A1C21', accent: '#7C8CFF', text: '#E4E6EC' },
       { id: 'sage-mist', group: 'modern', name: '松林护眼', sub: '莫兰迪豆沙绿 · 浅色', shell: '#EDF3EE', head: '#F5F9F6', card: '#FCFDFC', accent: '#2E7D5B', text: '#22352B' },
       { id: 'espresso-dark', group: 'modern', name: '拿铁摩卡', sub: '深夜暖棕 · 低蓝光', shell: '#1A1715', head: '#201C19', card: '#25211D', accent: '#D99B52', text: '#E7DFD3' },
@@ -2087,7 +2087,7 @@
     const SHORTCUT_ITEMS = [
       { key: 'selectionTranslate', title: '全局划词翻译', desc: '任意软件选中文字后按下，秒弹窗口并翻译', global: true },
       { key: 'ocrModal', title: '全局框选截图 OCR', desc: '任意界面按下立即拉起框选截图并识别翻译', global: true },
-      { key: 'focusInput', title: '全局唤出 / 隐藏窗口', desc: '毫秒级秒呼 WinBob 并聚焦输入框', global: true },
+      { key: 'focusInput', title: '全局唤出 / 隐藏窗口', desc: '毫秒级秒呼 PopTrans 并聚焦输入框', global: true },
       { key: 'translate', title: '立即强制重译', desc: '跳过防抖延迟立即刷新全部引擎译文' },
       { key: 'copyFirst', title: '复制首条译文', desc: '窗口内一键复制第一个返回引擎的译文' },
       { key: 'swapLang', title: '互换源/目标语言', desc: '在中英等语种间快速互换' },
@@ -2117,8 +2117,8 @@
     let appConfig = null;
     let appHistory = [];
     let defaultShortcuts = {};
-    let appVersion = '2.4.0';
-    let appReleasesUrl = 'https://github.com/l-Yohan/WinBob/releases';
+    let appVersion = '3.0.0';
+    let appReleasesUrl = 'https://github.com/l-Yohan/PopTrans/releases';
     let customPluginDir = '';
     let currentSettingsTab = 'plugins';
     let currentTone = 'standard';
@@ -2496,8 +2496,8 @@
     const DEFAULT_SOURCE_PLACEHOLDER = '输入或粘贴自动实时翻译；任意软件按 Alt+1 划词、Alt+2 框选截图...';
 
     function syncTranslatePrefsToMain() {
-      if (IS_DESKTOP && window.winbob.syncTranslatePrefs) {
-        window.winbob.syncTranslatePrefs({
+      if (IS_DESKTOP && window.poptrans.syncTranslatePrefs) {
+        window.poptrans.syncTranslatePrefs({
           from: srcSelect.getValue(),
           to: dstSelect.getValue(),
           tone: currentTone
@@ -2791,25 +2791,25 @@
 
     if (IS_DESKTOP) {
       const notifyRevealFrame = (revealToken) => {
-        if (!revealToken || !window.winbob.notifyFrameReady) return;
+        if (!revealToken || !window.poptrans.notifyFrameReady) return;
         // Double rAF guarantees Chromium has painted and committed the fresh DOM frame to the GPU compositor!
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
-            window.winbob.notifyFrameReady(revealToken);
+            window.poptrans.notifyFrameReady(revealToken);
           });
         });
       };
 
-      window.winbob.onTranslateEvent(({ reqId, type, data }) => {
+      window.poptrans.onTranslateEvent(({ reqId, type, data }) => {
         if (!activeIpcCtx || reqId !== activeIpcReqId) return;
         handleStreamEvent(type, data, activeIpcCtx);
       });
 
-      window.winbob.onQuickAction((action) => {
+      window.poptrans.onQuickAction((action) => {
         const token = Number(action.revealToken) || 0;
         if (action.type === 'clear-reset') {
           clearTimeout(autoDebounceTimer);
-          if (IS_DESKTOP && activeIpcReqId) window.winbob.cancelTranslate(activeIpcReqId);
+          if (IS_DESKTOP && activeIpcReqId) window.poptrans.cancelTranslate(activeIpcReqId);
           closeAllDrawers();
           sourceInput.placeholder = DEFAULT_SOURCE_PLACEHOLDER;
           sourceInput.value = '';
@@ -2824,7 +2824,7 @@
           notifyRevealFrame(token);
         } else if (action.type === 'ocr-loading') {
           clearTimeout(autoDebounceTimer);
-          if (IS_DESKTOP && activeIpcReqId) window.winbob.cancelTranslate(activeIpcReqId);
+          if (IS_DESKTOP && activeIpcReqId) window.poptrans.cancelTranslate(activeIpcReqId);
           closeAllDrawers();
           sourceInput.value = '';
           sourceInput.placeholder = '正在极速识别截图文字，请稍候...';
@@ -2876,7 +2876,7 @@
 
           const cacheKey = getCacheKey(text);
           if (transCache.has(cacheKey)) {
-            if (action.reqId) window.winbob.cancelTranslate(action.reqId);
+            if (action.reqId) window.poptrans.cancelTranslate(action.reqId);
             const cached = transCache.get(cacheKey);
             resultsContainer.innerHTML = '';
             for (const item of cached.items) {
@@ -2943,8 +2943,8 @@
         }
       });
 
-      if (window.winbob.onUpdateEvent) {
-        window.winbob.onUpdateEvent((ev) => {
+      if (window.poptrans.onUpdateEvent) {
+        window.poptrans.onUpdateEvent((ev) => {
           if (!ev) return;
           if (ev.type === 'available' && ev.info) {
             latestUpdateInfo = ev.info;
@@ -2971,7 +2971,7 @@
     async function runTranslation(forceRefresh = false) {
       const text = sourceInput.value.trim();
       if (activeWebAbort) activeWebAbort.abort();
-      if (IS_DESKTOP && activeIpcReqId) window.winbob.cancelTranslate(activeIpcReqId);
+      if (IS_DESKTOP && activeIpcReqId) window.poptrans.cancelTranslate(activeIpcReqId);
       lastFirstResultText = '';
 
       if (!text) {
@@ -3009,7 +3009,7 @@
       if (IS_DESKTOP) {
         const reqId = ++activeIpcReqId;
         activeIpcCtx = ctx;
-        window.winbob.startTranslate({ reqId, ...reqPayload });
+        window.poptrans.startTranslate({ reqId, ...reqPayload });
         return;
       }
 
@@ -3213,7 +3213,7 @@
           const nextVal = e.target.checked;
           autoStartToggle.disabled = true;
           try {
-            const res = await window.winbob.setAutoStart(nextVal);
+            const res = await window.poptrans.setAutoStart(nextVal);
             if (res && res.ok) {
               autoStartEnabled = Boolean(res.enabled);
               autoStartBlocked = Boolean(res.disabledBySystem);
@@ -3563,14 +3563,14 @@
     }
 
     async function triggerManualCheckUpdate() {
-      if (!IS_DESKTOP || !window.winbob.checkUpdate || updateChecking || updateBusy) {
+      if (!IS_DESKTOP || !window.poptrans.checkUpdate || updateChecking || updateBusy) {
         if (!IS_DESKTOP) window.open(appReleasesUrl, '_blank');
         return;
       }
       updateChecking = true;
       renderUpdateUI();
       try {
-        const res = await window.winbob.checkUpdate();
+        const res = await window.poptrans.checkUpdate();
         if (res && res.ok) {
           latestUpdateInfo = res;
           canSelfUpdate = Boolean(res.canSelfUpdate);
@@ -3593,9 +3593,9 @@
       if (!latestUpdateInfo || !latestUpdateInfo.hasUpdate) {
         return triggerManualCheckUpdate();
       }
-      if (!IS_DESKTOP || !canSelfUpdate || !window.winbob.startUpdate || !latestUpdateInfo.downloadUrl) {
+      if (!IS_DESKTOP || !canSelfUpdate || !window.poptrans.startUpdate || !latestUpdateInfo.downloadUrl) {
         const url = latestUpdateInfo.releaseUrl || appReleasesUrl;
-        if (IS_DESKTOP && window.winbob.openExternal) window.winbob.openExternal(url);
+        if (IS_DESKTOP && window.poptrans.openExternal) window.poptrans.openExternal(url);
         else window.open(url, '_blank');
         return;
       }
@@ -3603,7 +3603,7 @@
       updateProgressState = { stage: 'downloading', percent: 0, downloadedBytes: 0, totalBytes: latestUpdateInfo.size || 0 };
       renderUpdateUI();
       try {
-        const res = await window.winbob.startUpdate();
+        const res = await window.poptrans.startUpdate();
         if (!res || !res.ok) {
           updateBusy = false;
           updateProgressState = { stage: 'error', percent: 0, message: (res && res.error) || '更新失败' };
@@ -3644,7 +3644,7 @@
           <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
             <div style="min-width:0;">
               <h4 style="margin-bottom:2px; display:flex; align-items:center; gap:5px; flex-wrap:wrap;">
-                <span>WinBob v${escapeHtml(appVersion)}</span>
+                <span>PopTrans v${escapeHtml(appVersion)}</span>
                 ${statusHtml}
               </h4>
               <p style="font-size:10.5px; color:var(--text-secondary);">支持自动检查新版本并一键原地更新，自动保留配置与历史记录。</p>
@@ -3665,10 +3665,10 @@
           </div>
         </div>
         <div class="guide-card">
-          <h4>已内置 12 个 Bob 主流引擎</h4>
+          <h4>已内置 12 个主流翻译引擎</h4>
           <p>有道/牛津词典、微软 Bing、Google、AI 大模型（DeepSeek/OpenAI/通义/智谱/Kimi/Gemini/Ollama）、<strong>小牛翻译、彩云小译、腾讯翻译君、火山翻译、阿里云翻译</strong>、DeepL/DeepLX、百度翻译、有道智云。</p>
         </div>
-        ${(window.winbob && window.winbob.isWebView2) ? `
+        ${(window.poptrans && window.poptrans.isWebView2) ? `
         <div class="guide-card">
           <h4>Lite 轻量版插件说明</h4>
           <p>当前 Lite 版已内置全部 12 个主流翻译引擎，直接在「翻译插件」页即可配置各引擎 AppKey、测试连通性并保存启用（<code>data/config.json</code> 与 Full 版 100% 互通）。如需外部 JS 自定义插件热加载，可下载 Full 全量版。</p>
@@ -3682,7 +3682,7 @@
       const applyBtn = container.querySelector('#applyUpdateBtn');
       if (applyBtn) applyBtn.addEventListener('click', triggerOneClickUpdate);
       container.querySelector('#openReleasesBtn').addEventListener('click', () => {
-        if (IS_DESKTOP && window.winbob.openExternal) window.winbob.openExternal(appReleasesUrl);
+        if (IS_DESKTOP && window.poptrans.openExternal) window.poptrans.openExternal(appReleasesUrl);
         else window.open(appReleasesUrl, '_blank');
       });
     }
@@ -3765,12 +3765,12 @@
     // Desktop Pin / Hide controls
     pinBtn.addEventListener('click', async () => {
       if (!IS_DESKTOP) return;
-      const res = await window.winbob.windowControl('pin');
+      const res = await window.poptrans.windowControl('pin');
       pinBtn.classList.toggle('active', Boolean(res.pinned));
       showToast(res.pinned ? '已置顶窗口' : '已取消置顶（点外部自动隐藏）');
     });
     document.getElementById('hideWinBtn').addEventListener('click', () => {
-      if (IS_DESKTOP) window.winbob.windowControl('hide');
+      if (IS_DESKTOP) window.poptrans.windowControl('hide');
     });
 
     // =========================================================
@@ -3830,7 +3830,7 @@
         closeAllSelects();
         if (ocrModalBackdrop.classList.contains('open')) ocrModalBackdrop.classList.remove('open');
         else if (translatorWindow.classList.contains('drawer-active')) closeAllDrawers();
-        else if (IS_DESKTOP) window.winbob.windowControl('hide');
+        else if (IS_DESKTOP) window.poptrans.windowControl('hide');
         return;
       }
 
@@ -3980,7 +3980,7 @@
         if (typeof data.canSelfUpdate === 'boolean') canSelfUpdate = data.canSelfUpdate;
         renderUpdateUI();
         if (data.updatedFrom) {
-          showToast(`已成功更新至 WinBob v${appVersion}`);
+          showToast(`已成功更新至 PopTrans v${appVersion}`);
         }
 
         applyAppearance();

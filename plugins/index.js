@@ -29,7 +29,7 @@ const BUILTIN_PLUGINS = [
   youdao
 ];
 
-const CUSTOM_DIR = process.env.WINBOB_CUSTOM_PLUGINS_DIR || path.join(__dirname, 'custom');
+const CUSTOM_DIR = process.env.POPTRANS_CUSTOM_PLUGINS_DIR || process.env.WINBOB_CUSTOM_PLUGINS_DIR || path.join(__dirname, 'custom');
 
 function loadCustomPlugins() {
   if (!fs.existsSync(CUSTOM_DIR)) {
@@ -57,7 +57,7 @@ function loadCustomPlugins() {
         });
       }
     } catch (err) {
-      console.error(`[WinBob] 加载自定义插件失败 (${file}):`, err.message);
+      console.error(`[PopTrans] 加载自定义插件失败 (${file}):`, err.message);
     }
   }
   return loaded;

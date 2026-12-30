@@ -9,7 +9,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace WinBobLite
+namespace PopTransLite
 {
     class HttpRes
     {
@@ -198,13 +198,13 @@ namespace WinBobLite
                 },
                 new Dictionary<string, object> {
                     { "id", "niutrans" }, { "name", "小牛翻译 (NiuTrans)" }, { "badge", "API Key · 20万/天免费" }, { "iconText", "牛" }, { "iconClass", "niutrans" },
-                    { "description", "Bob 最受欢迎的国内引擎之一，支持 450+ 语种，每天 20 万字符免费额度" },
+                    { "description", "国内高口碑翻译引擎，支持 450+ 语种，每天 20 万字符免费额度" },
                     { "requiresKey", true }, { "wordOnly", false },
                     { "fields", new object[] { Field("apiKey", "小牛 API Key", "password", "在 niutrans.com 控制台获取") } }
                 },
                 new Dictionary<string, object> {
                     { "id", "caiyun" }, { "name", "彩云小译 (Caiyun)" }, { "badge", "Token · 中英日地道" }, { "iconText", "彩" }, { "iconClass", "caiyun" },
-                    { "description", "Bob 经典必装引擎，中/英/日互译流畅自然，国内直连极快" },
+                    { "description", "经典必装翻译引擎，中/英/日互译流畅自然，国内直连极快" },
                     { "requiresKey", true }, { "wordOnly", false },
                     { "fields", new object[] { Field("token", "彩云小译 Token", "password", "在 dashboard.caiyunapp.com 获取") } }
                 },
@@ -684,7 +684,7 @@ namespace WinBobLite
             string src = MapLang(langMap, from, "auto");
             string body = JsonUtil.Serialize(new Dictionary<string, object> {
                 {"source", text.Split('\n')}, {"trans_type", src + "2" + langMap[to]},
-                {"request_id", "winbob_" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}, {"detect", src == "auto"}
+                {"request_id", "poptrans_" + DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()}, {"detect", src == "auto"}
             });
             var res = HttpHelper.Request("https://api.interpreter.caiyunai.com/v1/translator", "POST",
                 new Dictionary<string, string> { { "Content-Type", "application/json" }, { "x-authorization", "token " + token } }, body, 12000, proxyUrl);

@@ -1,6 +1,12 @@
 # 更新日志 (CHANGELOG)
 
-所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/WinBob/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
+所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
+
+## [v3.0.0] - 2026-12-30
+
+- 品牌全面升级：项目、软件、插件文案、可执行文件与 GitHub 仓库统一更名为 PopTrans（PopTrans.exe / PopTransHelper.exe / l-Yohan/PopTrans）
+- 内置开机自启旧版 WinBob 注册表项自动迁移清理及环境变量兼容回退，确保老用户平滑过渡
+- 同步包含 18 套精选主题、精简设置图标标题栏、Win10/Win11 无瑕疵圆角边框及 Lite 版完整 12 引擎 AppKey 自定义配置
 
 ## [v2.4.0] - 2026-12-30
 

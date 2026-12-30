@@ -8,7 +8,7 @@ const APP_VERSION = (() => {
   try { return require(path.join(ROOT_DIR, 'package.json')).version || '2.0.0'; }
   catch { return '2.0.0'; }
 })();
-const RELEASES_URL = 'https://github.com/l-Yohan/WinBob/releases';
+const RELEASES_URL = 'https://github.com/l-Yohan/PopTrans/releases';
 
 function resolveDataDir() {
   if (!app.isPackaged) return path.join(ROOT_DIR, 'data');
@@ -20,16 +20,16 @@ function resolveDataDir() {
     fs.unlinkSync(probe);
     return portableDir;
   } catch {
-    return path.join(app.getPath('appData'), 'WinBob', 'data');
+    return path.join(app.getPath('appData'), 'PopTrans', 'data');
   }
 }
 
 const DATA_DIR = resolveDataDir();
-process.env.WINBOB_DATA_DIR = DATA_DIR;
+process.env.POPTRANS_DATA_DIR = DATA_DIR;
 
 if (app.isPackaged) {
   const portableCustomDir = path.join(path.dirname(DATA_DIR), 'custom-plugins');
-  process.env.WINBOB_CUSTOM_PLUGINS_DIR = portableCustomDir;
+  process.env.POPTRANS_CUSTOM_PLUGINS_DIR = portableCustomDir;
   try {
     fs.mkdirSync(portableCustomDir, { recursive: true });
     const sampleSrc = path.join(ROOT_DIR, 'plugins', 'custom', '_example.plugin.js.txt');
@@ -47,7 +47,7 @@ const rapidOcr = require('../lib/rapidOcrDaemon');
 const { createAutoStartManager } = require('../lib/autoStart');
 const { createUpdater } = require('../lib/updater');
 
-const HELPER_EXE = path.join(ROOT_DIR, 'bin', 'WinBobHelper.exe');
+const HELPER_EXE = path.join(ROOT_DIR, 'bin', 'PopTransHelper.exe');
 const TEMP_DIR = path.join(DATA_DIR, 'tmp');
 const ICON_PATH = path.join(ROOT_DIR, 'assets', 'icon.png');
 const TRAY_ICON_PATH = path.join(ROOT_DIR, 'assets', 'tray.png');
@@ -57,10 +57,10 @@ const UPDATED_FROM = (() => {
   return arg ? arg.slice('--updated-from='.length).trim() : '';
 })();
 
-app.setName('WinBob');
-if (process.platform === 'win32') app.setAppUserModelId('WinBob');
+app.setName('PopTrans');
+if (process.platform === 'win32') app.setAppUserModelId('PopTrans');
 
-// Keep 100% of Chromium userData & cache strictly inside WinBob's portable data directory
+// Keep 100% of Chromium userData & cache strictly inside PopTrans's portable data directory
 app.setPath('userData', path.join(DATA_DIR, 'userdata'));
 
 // Prevent Chromium from freezing/throttling hidden popup windows or discarding GPU surfaces after idle!
@@ -266,7 +266,7 @@ function startHelperDaemon() {
   });
 
   if (!helperKeepWarmTimer) {
-    // Keep WinBobHelper.exe working set hot in RAM so waking after hours of idle is instantaneous
+    // Keep PopTransHelper.exe working set hot in RAM so waking after hours of idle is instantaneous
     helperKeepWarmTimer = setInterval(() => {
       if (helperDaemon && helperDaemonReady && !helperPending && helperQueue.length === 0) {
         callHelperDaemon('ping', 1200).catch(() => {});
@@ -325,7 +325,7 @@ function ensureDir(dir) {
 
 function runHelper(args, timeoutMs = 2000) {
   return new Promise((resolve, reject) => {
-    if (!fs.existsSync(HELPER_EXE)) return reject(new Error('WinBobHelper.exe 缺失'));
+    if (!fs.existsSync(HELPER_EXE)) return reject(new Error('PopTransHelper.exe 缺失'));
     execFile(HELPER_EXE, args, { encoding: 'utf8', windowsHide: true, timeout: timeoutMs }, (err, stdout) => {
       if (err && !stdout) return reject(err);
       try { resolve(JSON.parse((stdout || '').trim())); }
@@ -807,13 +807,13 @@ function createTray() {
     : nativeImage.createFromPath(ICON_PATH);
 
   tray = new Tray(iconImg);
-  tray.setToolTip(`WinBob v${APP_VERSION} — 极速液态玻璃翻译器`);
+  tray.setToolTip(`PopTrans v${APP_VERSION} — 极速划词翻译器`);
 
   const buildMenu = () => {
     const cfg = loadConfig();
     const sc = { ...DEFAULT_SHORTCUTS, ...(cfg.shortcuts || {}) };
     return Menu.buildFromTemplate([
-      { label: `唤出 / 隐藏 WinBob (${sc.focusInput || 'Alt+A'})`, click: () => (mainWindow.isVisible() ? hideMainWindow() : showMainWindow({ nearCursor: false, focusInput: true, clearFirst: true })) },
+      { label: `唤出 / 隐藏 PopTrans (${sc.focusInput || 'Alt+A'})`, click: () => (mainWindow.isVisible() ? hideMainWindow() : showMainWindow({ nearCursor: false, focusInput: true, clearFirst: true })) },
       { label: `全局划词翻译 (${sc.selectionTranslate || 'Alt+1'})`, click: () => triggerSelectionTranslate() },
       { label: `全局截图 OCR (${sc.ocrModal || 'Alt+2'})`, click: () => triggerSnipOcr() },
       { type: 'separator' },
@@ -871,7 +871,7 @@ function createTray() {
               }).catch(() => {});
             }
           },
-      { label: '退出 WinBob', click: () => { isQuitting = true; app.quit(); } }
+      { label: '退出 PopTrans', click: () => { isQuitting = true; app.quit(); } }
     ]);
   };
 
@@ -993,7 +993,7 @@ async function runFastLocalOcrViaDaemon({ imageBase64 = '', fromClipboard = fals
     }
   }
 
-  // 2) Fallback: Windows native WinRT OCR via WinBobHelper daemon
+  // 2) Fallback: Windows native WinRT OCR via PopTransHelper daemon
   if (!helperDaemon || !helperDaemonReady) {
     return runWindowsLocalOcr({ imageBase64, fromClipboard });
   }
@@ -1185,7 +1185,7 @@ ipcMain.on('snip:complete', async (_, crop) => {
     return;
   }
 
-  // Instant visual response: reveal WinBob immediately in "正在极速识字..." state while PP-OCRv4 runs in parallel!
+  // Instant visual response: reveal PopTrans immediately in "正在极速识字..." state while PP-OCRv4 runs in parallel!
   showMainWindow({ nearCursor: true, focusInput: false, ocrLoading: true });
 
   try {

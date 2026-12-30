@@ -1,7 +1,7 @@
 {
-  "name": "winbob-translator",
-  "version": "2.4.0",
-  "description": "WinBob — Ultra-Fast Liquid Glass Desktop Translator & Native OCR for Windows",
+  "name": "poptrans",
+  "version": "3.0.0",
+  "description": "PopTrans — Ultra-Fast Desktop Translator & Native OCR for Windows",
   "main": "electron/main.js",
   "scripts": {
     "start": "electron .",

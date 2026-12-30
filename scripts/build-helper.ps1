@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
 
 $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$OutExe = Join-Path $RootDir 'bin\WinBobHelper.exe'
-$SrcCs = Join-Path $RootDir 'native\WinBobHelper.cs'
+$OutExe = Join-Path $RootDir 'bin\PopTransHelper.exe'
+$SrcCs = Join-Path $RootDir 'native\PopTransHelper.cs'
 
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $fw = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319'
@@ -26,6 +26,6 @@ New-Item -ItemType Directory -Path (Split-Path $OutExe) -Force | Out-Null
   $SrcCs
 
 if ($LASTEXITCODE -ne 0) {
-  throw "Failed to compile WinBobHelper.exe"
+  throw "Failed to compile PopTransHelper.exe"
 }
 Write-Host "Built $OutExe"

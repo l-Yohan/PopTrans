@@ -4,7 +4,7 @@ $RootDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $Pkg = Get-Content (Join-Path $RootDir 'package.json') -Raw | ConvertFrom-Json
 $Version = $Pkg.version
 $DistDir = Join-Path $RootDir 'dist'
-$StageName = "WinBob-v$Version-win-x64-full"
+$StageName = "PopTrans-v$Version-win-x64-full"
 $StageDir = Join-Path $DistDir $StageName
 $ZipPath = Join-Path $DistDir "$StageName.zip"
 $ElectronDist = Join-Path $RootDir 'node_modules\electron\dist'
@@ -13,11 +13,11 @@ if (-not (Test-Path $ElectronDist)) {
   throw "Electron runtime not found at $ElectronDist. Run npm install first."
 }
 
-# Ensure WinBobHelper.exe exists
-$HelperExe = Join-Path $RootDir 'bin\WinBobHelper.exe'
+# Ensure PopTransHelper.exe exists
+$HelperExe = Join-Path $RootDir 'bin\PopTransHelper.exe'
 if (-not (Test-Path $HelperExe)) {
   & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $RootDir 'scripts\build-helper.ps1')
-  if ($LASTEXITCODE -ne 0) { throw 'Failed to compile WinBobHelper.exe' }
+  if ($LASTEXITCODE -ne 0) { throw 'Failed to compile PopTransHelper.exe' }
 }
 
 if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
@@ -27,8 +27,8 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 Write-Host "[1/4] Copying & slimming Electron runtime (Full standalone edition)..."
 Copy-Item -Path (Join-Path $ElectronDist '*') -Destination $StageDir -Recurse -Force
 
-# Rename electron.exe -> WinBob.exe
-Move-Item (Join-Path $StageDir 'electron.exe') (Join-Path $StageDir 'WinBob.exe') -Force
+# Rename electron.exe -> PopTrans.exe
+Move-Item (Join-Path $StageDir 'electron.exe') (Join-Path $StageDir 'PopTrans.exe') -Force
 
 # Strip bloated non-essential Chromium runtime files (~16 MB saved without affecting functionality!)
 $RemoveFiles = @(
@@ -53,7 +53,7 @@ if (Test-Path $LocalesDir) {
 $DefaultAsar = Join-Path $StageDir 'resources\default_app.asar'
 if (Test-Path $DefaultAsar) { Remove-Item $DefaultAsar -Force }
 
-Write-Host "[2/4] Packaging clean WinBob application files (no private keys/data)..."
+Write-Host "[2/4] Packaging clean PopTrans application files (no private keys/data)..."
 $AppDir = Join-Path $StageDir 'resources\app'
 New-Item -ItemType Directory -Path $AppDir -Force | Out-Null
 
@@ -71,7 +71,7 @@ if (Test-Path $ExamplePlugin) {
 }
 
 New-Item -ItemType Directory -Path (Join-Path $AppDir 'bin') -Force | Out-Null
-Copy-Item $HelperExe (Join-Path $AppDir 'bin\WinBobHelper.exe') -Force
+Copy-Item $HelperExe (Join-Path $AppDir 'bin\PopTransHelper.exe') -Force
 $RapidOcrDir = Join-Path $RootDir 'bin\rapidocr'
 if (Test-Path $RapidOcrDir) {
   Copy-Item $RapidOcrDir (Join-Path $AppDir 'bin\rapidocr') -Recurse -Force
@@ -80,7 +80,7 @@ New-Item -ItemType Directory -Path (Join-Path $AppDir 'scripts') -Force | Out-Nu
 Copy-Item (Join-Path $RootDir 'scripts\win-ocr.ps1') (Join-Path $AppDir 'scripts\win-ocr.ps1') -Force
 
 $Guide = @"
-WinBob v$Version — 独立全量版 (Full · 精简 Electron 内核)
+PopTrans v$Version — 独立全量版 (Full · 精简 Electron 内核)
 =========================================================
 
 【特点】
@@ -88,7 +88,7 @@ WinBob v$Version — 独立全量版 (Full · 精简 Electron 内核)
 - 支持 custom-plugins\ 外部 JS 插件热加载扩展。
 - 绿色便携：配置、历史与缓存均保存在同目录 data\ 文件夹内，与 Lite 轻量版配置 100% 互通。
 
-【默认全局快捷键】（可在界面右上角「热键」自定义）
+【默认全局快捷键】（可在界面右上角设置图标「全局热键」自定义）
 - Alt + 1 ：全局划词翻译
 - Alt + 2 ：全局框选截图 OCR 翻译
 - Alt + A ：全局唤出 / 隐藏翻译浮窗

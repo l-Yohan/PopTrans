@@ -9,12 +9,12 @@ using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
 
-namespace WinBobLite
+namespace PopTransLite
 {
     static class AutoUpdater
     {
         public const string REPO_OWNER = "l-Yohan";
-        public const string REPO_NAME = "WinBob";
+        public const string REPO_NAME = "PopTrans";
         public const string REPO_API_URL = "https://api.github.com/repos/" + REPO_OWNER + "/" + REPO_NAME + "/releases/latest";
         public const string REPO_LATEST_URL = "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases/latest";
         public const string REPO_RELEASES_URL = "https://github.com/" + REPO_OWNER + "/" + REPO_NAME + "/releases";
@@ -69,7 +69,7 @@ namespace WinBobLite
             req.AllowAutoRedirect = allowRedirect;
             req.MaximumAutomaticRedirections = 8;
             req.AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate;
-            req.UserAgent = "WinBob/" + NormalizeVersion(currentVersion);
+            req.UserAgent = "PopTrans/" + NormalizeVersion(currentVersion);
             if (!string.IsNullOrEmpty(accept)) req.Accept = accept;
             if (!string.IsNullOrWhiteSpace(proxyUrl))
             {
@@ -174,7 +174,7 @@ namespace WinBobLite
                     if (!m.Success) throw new Exception("GitHub 接口限流 (HTTP " + status + ")");
                     string tag = Uri.UnescapeDataString(m.Groups[1].Value).Trim();
                     string latestVersion = NormalizeVersion(tag);
-                    string assetName = "WinBob-" + tag + "-win-x64-lite.zip";
+                    string assetName = "PopTrans-" + tag + "-win-x64-lite.zip";
                     return new Dictionary<string, object>
                     {
                         { "ok", true },
@@ -220,10 +220,10 @@ namespace WinBobLite
 
         static string FindExtractedAppRoot(string stageDir)
         {
-            if (File.Exists(Path.Combine(stageDir, "WinBob.exe"))) return stageDir;
+            if (File.Exists(Path.Combine(stageDir, "PopTrans.exe"))) return stageDir;
             foreach (string dir in Directory.GetDirectories(stageDir))
             {
-                if (File.Exists(Path.Combine(dir, "WinBob.exe"))) return dir;
+                if (File.Exists(Path.Combine(dir, "PopTrans.exe"))) return dir;
             }
             return "";
         }
@@ -262,12 +262,12 @@ namespace WinBobLite
             sb.AppendLine("    } catch { $lastErr = $_; Write-Log (\"Attempt \" + $attempt + \" failed: \" + $_.Exception.Message); Start-Sleep -Milliseconds 500 }");
             sb.AppendLine("  }");
             sb.AppendLine("  if (-not $copied -and $null -ne $lastErr) { throw $lastErr }");
-            sb.AppendLine("  $exePath = Join-Path $InstallDir 'WinBob.exe'");
+            sb.AppendLine("  $exePath = Join-Path $InstallDir 'PopTrans.exe'");
             sb.AppendLine("  if (Test-Path -LiteralPath $exePath) { Start-Process -FilePath $exePath -ArgumentList (\"--updated-from=\" + $OldVer) -WorkingDirectory $InstallDir }");
             sb.AppendLine("  try { Start-Sleep -Milliseconds 300; Remove-Item -LiteralPath $UpdateDir -Recurse -Force -ErrorAction SilentlyContinue } catch {}");
             sb.AppendLine("} catch {");
             sb.AppendLine("  Write-Log (\"FATAL: \" + $_.Exception.Message)");
-            sb.AppendLine("  try { $exePath = Join-Path $InstallDir 'WinBob.exe'; if (Test-Path -LiteralPath $exePath) { Start-Process -FilePath $exePath -WorkingDirectory $InstallDir } } catch {}");
+            sb.AppendLine("  try { $exePath = Join-Path $InstallDir 'PopTrans.exe'; if (Test-Path -LiteralPath $exePath) { Start-Process -FilePath $exePath -WorkingDirectory $InstallDir } } catch {}");
             sb.AppendLine("  exit 1");
             sb.AppendLine("}");
             return sb.ToString();
@@ -290,7 +290,7 @@ namespace WinBobLite
             {
                 if (info == null) throw new Exception("未获取到更新信息，请先检查更新");
                 string downloadUrl = JsonUtil.GetStr(info, "downloadUrl", "");
-                string assetName = JsonUtil.GetStr(info, "assetName", "WinBob-update.zip");
+                string assetName = JsonUtil.GetStr(info, "assetName", "PopTrans-update.zip");
                 string expectedSha = JsonUtil.GetStr(info, "sha256", "").Trim().ToLowerInvariant();
                 long expectedSize = 0;
                 try { if (info.ContainsKey("size") && info["size"] != null) expectedSize = Convert.ToInt64(info["size"]); } catch { }
@@ -383,7 +383,7 @@ namespace WinBobLite
                 ZipFile.ExtractToDirectory(zipPath, stageDir);
 
                 string extractedRoot = FindExtractedAppRoot(stageDir);
-                if (string.IsNullOrEmpty(extractedRoot)) throw new Exception("更新包结构异常，未找到 WinBob.exe");
+                if (string.IsNullOrEmpty(extractedRoot)) throw new Exception("更新包结构异常，未找到 PopTrans.exe");
 
                 emitProgress(new Dictionary<string, object>
                 {

@@ -14,7 +14,7 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
 
-class WinBobHelper
+class PopTransHelper
 {
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();

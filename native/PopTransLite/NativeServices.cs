@@ -16,7 +16,7 @@ using Windows.Graphics.Imaging;
 using Windows.Media.Ocr;
 using Windows.Storage.Streams;
 
-namespace WinBobLite
+namespace PopTransLite
 {
     static class NativeServices
     {
@@ -540,8 +540,8 @@ namespace WinBobLite
 
         const string AutoStartRunSubKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
         const string AutoStartApprovedSubKey = @"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-        const string AutoStartValueName = "WinBob";
-        static readonly string[] LegacyAutoStartNames = new[] { "electron.app.Electron", "electron.app.WinBob", "electron.app.winbob-translator" };
+        const string AutoStartValueName = "PopTrans";
+        static readonly string[] LegacyAutoStartNames = new[] { "WinBob", "electron.app.Electron", "electron.app.WinBob", "electron.app.winbob-translator", "electron.app.PopTrans", "electron.app.poptrans-translator" };
 
         public static string GetAutoStartExpectedCommand()
         {

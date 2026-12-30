@@ -30,6 +30,56 @@ Copy-Item -Path (Join-Path $ElectronDist '*') -Destination $StageDir -Recurse -F
 # Rename electron.exe -> PopTrans.exe
 Move-Item (Join-Path $StageDir 'electron.exe') (Join-Path $StageDir 'PopTrans.exe') -Force
 
+# Build tiny WinBob.exe compatibility shim so older WinBob (v2.3.x / v2.4.0) auto-updaters and shortcuts launch PopTrans.exe seamlessly
+$ShimSrc = Join-Path $RootDir 'native\LegacyWinBobLauncher.cs'
+$csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+if ((Test-Path $ShimSrc) -and (Test-Path $csc)) {
+  $WvCache = Join-Path $RootDir '.cache\webview2'
+  New-Item -ItemType Directory -Path $WvCache -Force | Out-Null
+  $IcoPath = Join-Path $WvCache 'poptrans.ico'
+  $IconPng = Join-Path $RootDir 'assets\icon.png'
+  if (-not (Test-Path $IcoPath) -and (Test-Path $IconPng)) {
+    Add-Type -AssemblyName System.Drawing
+    $pngBytes = [System.IO.File]::ReadAllBytes($IconPng)
+    $bmp = [System.Drawing.Bitmap]::FromFile($IconPng)
+    $w = [byte]($(if ($bmp.Width -ge 256) { 0 } else { $bmp.Width }))
+    $h = [byte]($(if ($bmp.Height -ge 256) { 0 } else { $bmp.Height }))
+    $bmp.Dispose()
+    $ms = New-Object System.IO.MemoryStream
+    $bw = New-Object System.IO.BinaryWriter($ms)
+    $bw.Write([UInt16]0); $bw.Write([UInt16]1); $bw.Write([UInt16]1)
+    $bw.Write($w); $bw.Write($h); $bw.Write([byte]0); $bw.Write([byte]0)
+    $bw.Write([UInt16]1); $bw.Write([UInt16]32)
+    $bw.Write([UInt32]$pngBytes.Length); $bw.Write([UInt32]22)
+    $bw.Write($pngBytes)
+    $bw.Flush()
+    [System.IO.File]::WriteAllBytes($IcoPath, $ms.ToArray())
+    $bw.Dispose(); $ms.Dispose()
+  }
+  $AsmVer = "$Version.0"
+  $ShimAsmPath = Join-Path $WvCache 'LegacyLauncherAssemblyInfo.cs'
+  $ShimAsm = @"
+using System.Reflection;
+[assembly: AssemblyTitle("PopTrans Launcher")]
+[assembly: AssemblyDescription("Compatibility launcher forwarding WinBob.exe to PopTrans.exe")]
+[assembly: AssemblyProduct("PopTrans")]
+[assembly: AssemblyVersion("$AsmVer")]
+[assembly: AssemblyFileVersion("$AsmVer")]
+"@
+  [System.IO.File]::WriteAllText($ShimAsmPath, $ShimAsm, (New-Object System.Text.UTF8Encoding($false)))
+  $ShimOut = Join-Path $StageDir 'WinBob.exe'
+  $shimArgs = @(
+    '/nologo', '/optimize+', '/target:winexe', '/platform:x64',
+    "/out:$ShimOut",
+    '/r:System.dll',
+    $ShimAsmPath,
+    $ShimSrc
+  )
+  if (Test-Path $IcoPath) { $shimArgs = @("/win32icon:$IcoPath") + $shimArgs }
+  & $csc @shimArgs
+  if ($LASTEXITCODE -ne 0) { throw "Failed to compile WinBob.exe compatibility launcher." }
+}
+
 # Strip bloated non-essential Chromium runtime files (~16 MB saved without affecting functionality!)
 $RemoveFiles = @(
   'LICENSES.chromium.html',

@@ -2,6 +2,11 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.0.1] - 2026-12-30
+
+- 修复旧版 WinBob（v2.3.x / v2.4.0 Lite & Full）应用内一键升级至 PopTrans 时提示「未找到 WinBob.exe」的问题：内置约 13 KB 的 WinBob.exe 兼容跳转启动器，自动无感拉起 PopTrans.exe 并透传全部启动参数与旧桌面快捷方式
+- 修复 Full 独立版从旧版 WinBob 升级后开机自启注册表项（WinBob -> PopTrans）路径匹配迁移逻辑
+
 ## [v3.0.0] - 2026-12-30
 
 - 品牌全面升级：项目、软件、插件文案、可执行文件与 GitHub 仓库统一更名为 PopTrans（PopTrans.exe / PopTransHelper.exe / l-Yohan/PopTrans）

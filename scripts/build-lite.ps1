@@ -102,6 +102,32 @@ if (Test-Path $IcoPath) { $cscArgs = @("/win32icon:$IcoPath") + $cscArgs }
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "Failed to compile PopTrans Lite." }
 
+# Build tiny WinBob.exe compatibility shim so older WinBob (v2.3.x / v2.4.0) auto-updaters and shortcuts launch PopTrans.exe seamlessly
+$ShimSrc = Join-Path $RootDir 'native\LegacyWinBobLauncher.cs'
+if (Test-Path $ShimSrc) {
+  $ShimOut = Join-Path $StageDir 'WinBob.exe'
+  $ShimAsmPath = Join-Path $WvCache 'LegacyLauncherAssemblyInfo.cs'
+  $ShimAsm = @"
+using System.Reflection;
+[assembly: AssemblyTitle("PopTrans Launcher")]
+[assembly: AssemblyDescription("Compatibility launcher forwarding WinBob.exe to PopTrans.exe")]
+[assembly: AssemblyProduct("PopTrans")]
+[assembly: AssemblyVersion("$AsmVer")]
+[assembly: AssemblyFileVersion("$AsmVer")]
+"@
+  [System.IO.File]::WriteAllText($ShimAsmPath, $ShimAsm, (New-Object System.Text.UTF8Encoding($false)))
+  $shimArgs = @(
+    '/nologo', '/optimize+', '/target:winexe', '/platform:x64',
+    "/out:$ShimOut",
+    '/r:System.dll',
+    $ShimAsmPath,
+    $ShimSrc
+  )
+  if (Test-Path $IcoPath) { $shimArgs = @("/win32icon:$IcoPath") + $shimArgs }
+  & $csc @shimArgs
+  if ($LASTEXITCODE -ne 0) { throw "Failed to compile WinBob.exe compatibility launcher." }
+}
+
 Write-Host "[2/4] Copying lightweight WebView2 runtime bridge & UI assets..."
 Copy-Item $CoreDll $StageDir -Force
 Copy-Item $WinFormsDll $StageDir -Force

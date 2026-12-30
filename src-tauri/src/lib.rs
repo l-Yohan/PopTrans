@@ -55,6 +55,7 @@ struct AppRuntime {
     is_revealing: AtomicBool,
     is_hotkey_busy: AtomicBool,
     pending_focus_input: AtomicBool,
+    frontend_ready: AtomicBool,
     snip_visible: AtomicBool,
     snip_loaded: AtomicBool,
     active_translate_req_id: AtomicU64,
@@ -63,6 +64,7 @@ struct AppRuntime {
     snip_seq: AtomicU64,
     window_resize_seq: AtomicU64,
     resize_save_suppress_until: Mutex<Option<Instant>>,
+    focus_grace_until: Mutex<Option<Instant>>,
     last_shown_at: Mutex<Option<Instant>>,
     last_hotkey_at: Mutex<Option<Instant>>,
     prefs: Mutex<TranslatePrefs>,
@@ -355,36 +357,55 @@ fn finish_reveal(app: &AppHandle, rt: &Arc<AppRuntime>, token: u64) {
     if token != rt.reveal_seq.load(Ordering::SeqCst) {
         return;
     }
-    rt.is_revealing.store(false, Ordering::SeqCst);
-    let Some(win) = app.get_webview_window("main") else {
+    if !rt.is_revealing.swap(false, Ordering::SeqCst) {
         return;
-    };
-    let _ = win.show();
-    let _ = win.set_focus();
+    }
+    let extended = in_focus_grace(rt);
+    let grace_ms = if extended { 1500 } else { 360 };
+    let watcher_delay_ms = if extended { 600 } else { 140 };
+    set_focus_grace(rt, Duration::from_millis(grace_ms));
     *rt.last_shown_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 
-    if rt.pending_focus_input.swap(false, Ordering::SeqCst) {
-        let _ = app.emit(
-            "app:quick-action",
-            json!({ "type": "focus-input", "revealToken": 0 }),
-        );
-    }
+    let app_ui = app.clone();
+    let rt_ui = rt.clone();
+    let _ = app.run_on_main_thread(move || {
+        if token != rt_ui.reveal_seq.load(Ordering::SeqCst) {
+            return;
+        }
+        let Some(win) = app_ui.get_webview_window("main") else {
+            return;
+        };
+        let _ = win.unminimize();
+        let _ = win.show();
+        let _ = win.set_always_on_top(true);
+        platform::force_focus_window(&win);
+        let _ = win.set_focus();
+        *rt_ui.last_shown_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
 
-    if !rt.is_pinned.load(Ordering::Relaxed) {
-        let app_c = app.clone();
-        let rt_c = rt.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(120));
-            if let Some(w) = app_c.get_webview_window("main") {
-                if w.is_visible().unwrap_or(false)
-                    && !rt_c.is_pinned.load(Ordering::Relaxed)
-                    && !rt_c.is_revealing.load(Ordering::Relaxed)
-                {
-                    rt_c.set_outside_watcher(&app_c);
+        if rt_ui.pending_focus_input.swap(false, Ordering::SeqCst) {
+            let _ = app_ui.emit(
+                "app:quick-action",
+                json!({ "type": "focus-input", "revealToken": 0 }),
+            );
+        }
+
+        if !rt_ui.is_pinned.load(Ordering::Relaxed) {
+            let app_c = app_ui.clone();
+            let rt_c = rt_ui.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(watcher_delay_ms));
+                if let Some(w) = app_c.get_webview_window("main") {
+                    if w.is_visible().unwrap_or(false)
+                        && !rt_c.is_pinned.load(Ordering::Relaxed)
+                        && !rt_c.is_revealing.load(Ordering::Relaxed)
+                        && !in_focus_grace(&rt_c)
+                    {
+                        rt_c.set_outside_watcher(&app_c);
+                    }
                 }
-            }
-        });
-    }
+            });
+        }
+    });
 }
 
 fn position_window_near_cursor(win: &tauri::WebviewWindow) {
@@ -433,10 +454,35 @@ fn show_main_window(
     translate_text: Option<String>,
     ocr_loading: bool,
 ) {
+    show_main_window_ex(
+        app,
+        rt,
+        near_cursor,
+        focus_input,
+        clear_first,
+        translate_text,
+        ocr_loading,
+        false,
+    );
+}
+
+fn show_main_window_ex(
+    app: &AppHandle,
+    rt: &Arc<AppRuntime>,
+    near_cursor: bool,
+    focus_input: bool,
+    clear_first: bool,
+    translate_text: Option<String>,
+    ocr_loading: bool,
+    extended_grace: bool,
+) {
     let Some(win) = app.get_webview_window("main") else {
         return;
     };
     rt.stop_outside_watcher();
+    if extended_grace {
+        set_focus_grace(rt, Duration::from_millis(1500));
+    }
     let token = rt.reveal_seq.fetch_add(1, Ordering::SeqCst) + 1;
     let already_visible = win.is_visible().unwrap_or(false);
     rt.pending_focus_input.store(focus_input, Ordering::SeqCst);
@@ -490,14 +536,23 @@ fn show_main_window(
                 );
             }
         }
+        let fallback_ms = if rt.frontend_ready.load(Ordering::SeqCst) {
+            80
+        } else {
+            1800
+        };
         let app_fb = app.clone();
         let rt_fb = rt.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(80));
+            std::thread::sleep(Duration::from_millis(fallback_ms));
             finish_reveal(&app_fb, &rt_fb, token);
         });
     } else {
         rt.is_revealing.store(false, Ordering::SeqCst);
+        set_focus_grace(
+            rt,
+            Duration::from_millis(if extended_grace { 1500 } else { 360 }),
+        );
         let _ = win.emit("app:quick-action", payload);
         if let Some((req_id, text, from, to, tone, cfg, plugins)) = direct_job {
             if !text.is_empty() {
@@ -515,20 +570,29 @@ fn show_main_window(
                 );
             }
         }
-        let _ = win.unminimize();
-        let _ = win.show();
-        let _ = win.set_focus();
         *rt.last_shown_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
-        if focus_input {
-            rt.pending_focus_input.store(false, Ordering::SeqCst);
-            let _ = app.emit(
-                "app:quick-action",
-                json!({ "type": "focus-input", "revealToken": 0 }),
-            );
-        }
-        if !rt.is_pinned.load(Ordering::Relaxed) {
-            rt.set_outside_watcher(app);
-        }
+        let app_ui = app.clone();
+        let rt_ui = rt.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = app_ui.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_always_on_top(true);
+                platform::force_focus_window(&w);
+                let _ = w.set_focus();
+            }
+            *rt_ui.last_shown_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(Instant::now());
+            if focus_input {
+                rt_ui.pending_focus_input.store(false, Ordering::SeqCst);
+                let _ = app_ui.emit(
+                    "app:quick-action",
+                    json!({ "type": "focus-input", "revealToken": 0 }),
+                );
+            }
+            if !rt_ui.is_pinned.load(Ordering::Relaxed) {
+                rt_ui.set_outside_watcher(&app_ui);
+            }
+        });
     }
 }
 
@@ -1064,6 +1128,25 @@ fn app_bootstrap(rt: State<'_, Arc<AppRuntime>>) -> Value {
     })
 }
 
+fn set_focus_grace(rt: &AppRuntime, dur: Duration) {
+    if let Ok(mut g) = rt.focus_grace_until.lock() {
+        let next = Instant::now() + dur;
+        *g = Some(match *g {
+            Some(prev) if prev > next => prev,
+            _ => next,
+        });
+    }
+}
+
+fn in_focus_grace(rt: &AppRuntime) -> bool {
+    rt.focus_grace_until
+        .lock()
+        .ok()
+        .and_then(|g| *g)
+        .map(|until| Instant::now() < until)
+        .unwrap_or(false)
+}
+
 fn suppress_resize_save(rt: &AppRuntime, dur: Duration) {
     if let Ok(mut g) = rt.resize_save_suppress_until.lock() {
         let next = Instant::now() + dur;
@@ -1344,7 +1427,15 @@ fn translate_prefs(rt: State<'_, Arc<AppRuntime>>, prefs: Value) {
 
 #[tauri::command]
 fn app_frame_ready(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, token: u64) {
-    finish_reveal(&app, rt.inner(), token);
+    rt.frontend_ready.store(true, Ordering::SeqCst);
+    let effective_token = if token == 0 {
+        rt.reveal_seq.load(Ordering::SeqCst)
+    } else {
+        token
+    };
+    if effective_token > 0 {
+        finish_reveal(&app, rt.inner(), effective_token);
+    }
 }
 
 #[tauri::command]
@@ -1742,6 +1833,7 @@ fn build_main_window_with_fallback(
                     .join("EBWebView"),
             ));
         }
+        list.push(Some(std::env::temp_dir().join("PopTrans-EBWebView")));
         list.push(None);
         list
     };
@@ -1832,6 +1924,7 @@ pub fn run() {
         is_revealing: AtomicBool::new(false),
         is_hotkey_busy: AtomicBool::new(false),
         pending_focus_input: AtomicBool::new(false),
+        frontend_ready: AtomicBool::new(false),
         snip_visible: AtomicBool::new(false),
         snip_loaded: AtomicBool::new(false),
         active_translate_req_id: AtomicU64::new(0),
@@ -1840,6 +1933,7 @@ pub fn run() {
         snip_seq: AtomicU64::new(0),
         window_resize_seq: AtomicU64::new(0),
         resize_save_suppress_until: Mutex::new(None),
+        focus_grace_until: Mutex::new(None),
         last_shown_at: Mutex::new(None),
         last_hotkey_at: Mutex::new(None),
         prefs: Mutex::new(TranslatePrefs {
@@ -1867,7 +1961,7 @@ pub fn run() {
         ))
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             let rt = app.state::<Arc<AppRuntime>>();
-            show_main_window(app, &rt, false, true, true, None, false);
+            show_main_window_ex(app, &rt, false, true, true, None, false, true);
         }));
 
     #[cfg(target_os = "macos")]
@@ -1901,6 +1995,24 @@ pub fn run() {
         .setup(move |app| {
             let handle = app.handle().clone();
 
+            #[cfg(target_os = "windows")]
+            if !platform::is_webview2_installed() {
+                let _ = write_startup_error_log(
+                    &rt_setup.store.data_dir,
+                    "WebView2 runtime not detected before window init",
+                );
+                fatal_dialog_setup.store(true, Ordering::SeqCst);
+                platform::show_fatal_error_dialog(
+                    "PopTrans 缺少运行环境",
+                    "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
+                    true,
+                );
+                return Err(Box::new(std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "WebView2 runtime not installed",
+                )));
+            }
+
             #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_autostart::ManagerExt;
@@ -1912,161 +2024,7 @@ pub fn run() {
                 };
             }
 
-            let init_cfg = rt_setup.store.load_config();
-            let sz_key = init_cfg
-                .pointer("/general/windowSize")
-                .and_then(|v| v.as_str())
-                .unwrap_or("compact")
-                .to_string();
-            let (preset_w, preset_h) = window_size_for_key(&sz_key);
-            let (w, h) = match (
-                init_cfg
-                    .pointer("/general/customWindowWidth")
-                    .and_then(|v| v.as_f64()),
-                init_cfg
-                    .pointer("/general/customWindowHeight")
-                    .and_then(|v| v.as_f64()),
-            ) {
-                (Some(cw), Some(ch)) if cw >= 376.0 && ch >= 420.0 => {
-                    (cw.clamp(376.0, 1400.0), ch.clamp(420.0, 1100.0))
-                }
-                _ => (preset_w, preset_h),
-            };
-            suppress_resize_save(&rt_setup, Duration::from_millis(700));
-            let (win, chosen_wv_dir) =
-                match build_main_window_with_fallback(app, &rt_setup.store.data_dir, w, h) {
-                    Ok(res) => res,
-                    Err(err_msg) => {
-                        let log_path =
-                            write_startup_error_log(&rt_setup.store.data_dir, &err_msg);
-                        fatal_dialog_setup.store(true, Ordering::SeqCst);
-                        if !platform::is_webview2_installed() {
-                            platform::show_fatal_error_dialog(
-                                "PopTrans 缺少运行环境",
-                                "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
-                                true,
-                            );
-                        } else {
-                            platform::show_fatal_error_dialog(
-                                "PopTrans 启动失败",
-                                &format!(
-                                    "初始化主窗口失败：{}\n\n错误日志已保存至：\n{}\n\n请尝试安装/修复 Microsoft Edge WebView2 运行时，或将错误日志反馈给开发者。",
-                                    err_msg,
-                                    log_path.display()
-                                ),
-                                false,
-                            );
-                        }
-                        return Err(Box::new(std::io::Error::new(
-                            std::io::ErrorKind::Other,
-                            err_msg,
-                        )));
-                    }
-                };
-            *rt_setup
-                .webview_data_dir
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = chosen_wv_dir;
-            {
-                let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
-                platform::strip_windows_frame_border(&win);
-                let _ = win.set_always_on_top(true);
-                let _ = win.set_skip_taskbar(true);
-
-                let h_ev = handle.clone();
-                let rt_ev = rt_setup.clone();
-                win.on_window_event(move |ev| match ev {
-                    WindowEvent::CloseRequested { api, .. } => {
-                        if !rt_ev.is_quitting.load(Ordering::SeqCst) {
-                            api.prevent_close();
-                            hide_main_window(&h_ev, &rt_ev);
-                        }
-                    }
-                    WindowEvent::Focused(false) => {
-                        if rt_ev.is_revealing.load(Ordering::SeqCst)
-                            || rt_ev.is_pinned.load(Ordering::Relaxed)
-                            || rt_ev.is_modal_open.load(Ordering::Relaxed)
-                            || rt_ev.is_quitting.load(Ordering::Relaxed)
-                            || rt_ev.snip_visible.load(Ordering::Relaxed)
-                        {
-                            return;
-                        }
-                        let recently_shown = rt_ev
-                            .last_shown_at
-                            .lock()
-                            .unwrap_or_else(|e| e.into_inner())
-                            .map(|t| t.elapsed() < Duration::from_millis(320))
-                            .unwrap_or(false);
-                        if recently_shown {
-                            return;
-                        }
-                        let h_check = h_ev.clone();
-                        let rt_check = rt_ev.clone();
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(40));
-                            if platform::is_foreground_system_flyout() {
-                                return;
-                            }
-                            if rt_check.is_revealing.load(Ordering::SeqCst)
-                                || rt_check.is_pinned.load(Ordering::Relaxed)
-                                || rt_check.is_modal_open.load(Ordering::Relaxed)
-                                || rt_check.is_quitting.load(Ordering::Relaxed)
-                                || rt_check.snip_visible.load(Ordering::Relaxed)
-                            {
-                                return;
-                            }
-                            if let Some(w) = h_check.get_webview_window("main") {
-                                if w.is_focused().unwrap_or(false) {
-                                    return;
-                                }
-                            }
-                            hide_main_window(&h_check, &rt_check);
-                        });
-                    }
-                    WindowEvent::Resized(phys_size) => {
-                        if phys_size.width == 0
-                            || phys_size.height == 0
-                            || is_resize_save_suppressed(&rt_ev)
-                        {
-                            return;
-                        }
-                        if let Some(w) = h_ev.get_webview_window("main") {
-                            if !w.is_visible().unwrap_or(false) {
-                                return;
-                            }
-                        }
-                        let seq = rt_ev.window_resize_seq.fetch_add(1, Ordering::SeqCst) + 1;
-                        let h_save = h_ev.clone();
-                        let rt_save = rt_ev.clone();
-                        let pw = phys_size.width as f64;
-                        let ph = phys_size.height as f64;
-                        std::thread::spawn(move || {
-                            std::thread::sleep(Duration::from_millis(350));
-                            if rt_save.window_resize_seq.load(Ordering::SeqCst) != seq
-                                || is_resize_save_suppressed(&rt_save)
-                            {
-                                return;
-                            }
-                            let scale = h_save
-                                .get_webview_window("main")
-                                .and_then(|w| w.scale_factor().ok())
-                                .unwrap_or(1.0)
-                                .max(0.5);
-                            let lw = (pw / scale).round().clamp(376.0, 1400.0) as u32;
-                            let lh = (ph / scale).round().clamp(420.0, 1100.0) as u32;
-                            rt_save.store.save_config(&json!({
-                                "general": {
-                                    "customWindowWidth": lw,
-                                    "customWindowHeight": lh
-                                }
-                            }));
-                        });
-                    }
-                    _ => {}
-                });
-            }
-
-            // Build system tray icon
+            // Build system tray icon BEFORE WebView2 init so tray is always visible first
             let tray_bytes = include_bytes!("../icons/tray.png");
             let tray_icon = TauriImage::from_bytes(tray_bytes).ok();
             let mut tray_builder = TrayIconBuilder::with_id("main-tray")
@@ -2080,7 +2038,7 @@ pub fn run() {
             let rt_menu = rt_setup.clone();
             let h_click = handle.clone();
             let rt_click = rt_setup.clone();
-            let _ = tray_builder
+            if let Err(e) = tray_builder
                 .on_menu_event(move |_app, event| match event.id().as_ref() {
                     "tray_toggle" => {
                         if let Some(w) = h_menu.get_webview_window("main") {
@@ -2176,14 +2134,223 @@ pub fn run() {
                         }
                     }
                 })
-                .build(app);
+                .build(app)
+            {
+                let _ = write_startup_error_log(
+                    &rt_setup.store.data_dir,
+                    &format!("Tray icon build failed: {}", e),
+                );
+            } else {
+                rebuild_tray_menu(&handle, &rt_setup);
+            }
+
+            let init_cfg = rt_setup.store.load_config();
+            let sz_key = init_cfg
+                .pointer("/general/windowSize")
+                .and_then(|v| v.as_str())
+                .unwrap_or("compact")
+                .to_string();
+            let (preset_w, preset_h) = window_size_for_key(&sz_key);
+            let (w, h) = match (
+                init_cfg
+                    .pointer("/general/customWindowWidth")
+                    .and_then(|v| v.as_f64()),
+                init_cfg
+                    .pointer("/general/customWindowHeight")
+                    .and_then(|v| v.as_f64()),
+            ) {
+                (Some(cw), Some(ch)) if cw >= 376.0 && ch >= 420.0 => {
+                    (cw.clamp(376.0, 1400.0), ch.clamp(420.0, 1100.0))
+                }
+                _ => (preset_w, preset_h),
+            };
+            suppress_resize_save(&rt_setup, Duration::from_millis(700));
+
+            #[cfg(target_os = "windows")]
+            let wv_init_done = Arc::new(AtomicBool::new(false));
+            #[cfg(target_os = "windows")]
+            {
+                let done_wd = wv_init_done.clone();
+                let rt_wd = rt_setup.clone();
+                let data_dir_wd = rt_setup.store.data_dir.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..60 {
+                        if done_wd.load(Ordering::SeqCst)
+                            || rt_wd.is_quitting.load(Ordering::SeqCst)
+                        {
+                            return;
+                        }
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
+                    if !done_wd.load(Ordering::SeqCst) && !rt_wd.is_quitting.load(Ordering::SeqCst)
+                    {
+                        let log_path = write_startup_error_log(
+                            &data_dir_wd,
+                            &format!(
+                                "WebView2 init timed out (>12s) | exe={} | data_dir={} | webview2_reg={}",
+                                exe_dir().display(),
+                                data_dir_wd.display(),
+                                platform::is_webview2_installed()
+                            ),
+                        );
+                        platform::show_fatal_error_dialog(
+                            "PopTrans 窗口初始化超时",
+                            &format!(
+                                "WebView2 界面引擎初始化超过 12 秒无响应，程序已自动保护退出。\n\n常见原因：\n1. Microsoft Edge WebView2 运行时损坏或版本异常\n2. 杀毒软件拦截了 msedgewebview2.exe 子进程\n3. 当前目录权限受限或直接从压缩包内运行\n\n诊断日志已保存至：\n{}\n\n是否立即打开微软官方 WebView2 下载修复页面？",
+                                log_path.display()
+                            ),
+                            true,
+                        );
+                        std::process::exit(1);
+                    }
+                });
+            }
+
+            let build_res =
+                build_main_window_with_fallback(app, &rt_setup.store.data_dir, w, h);
+            #[cfg(target_os = "windows")]
+            wv_init_done.store(true, Ordering::SeqCst);
+
+            let (win, chosen_wv_dir) = match build_res {
+                Ok(res) => res,
+                Err(err_msg) => {
+                    let log_path =
+                        write_startup_error_log(&rt_setup.store.data_dir, &err_msg);
+                    fatal_dialog_setup.store(true, Ordering::SeqCst);
+                    if !platform::is_webview2_installed() {
+                        platform::show_fatal_error_dialog(
+                            "PopTrans 缺少运行环境",
+                            "检测到当前系统未安装 Microsoft Edge WebView2 运行时，PopTrans 无法打开界面。\n\n是否立即打开微软官方页面下载安装（约 2 MB，装完即可打开）？",
+                            true,
+                        );
+                    } else {
+                        platform::show_fatal_error_dialog(
+                            "PopTrans 启动失败",
+                            &format!(
+                                "初始化主窗口失败：{}\n\n错误日志已保存至：\n{}\n\n请尝试安装/修复 Microsoft Edge WebView2 运行时，或将错误日志反馈给开发者。",
+                                err_msg,
+                                log_path.display()
+                            ),
+                            false,
+                        );
+                    }
+                    return Err(Box::new(std::io::Error::new(
+                        std::io::ErrorKind::Other,
+                        err_msg,
+                    )));
+                }
+            };
+            *rt_setup
+                .webview_data_dir
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = chosen_wv_dir;
+            {
+                let _ = win.set_background_color(Some(tauri::window::Color(0, 0, 0, 0)));
+                platform::strip_windows_frame_border(&win);
+                let _ = win.set_always_on_top(true);
+                let _ = win.set_skip_taskbar(true);
+
+                let h_ev = handle.clone();
+                let rt_ev = rt_setup.clone();
+                win.on_window_event(move |ev| match ev {
+                    WindowEvent::CloseRequested { api, .. } => {
+                        if !rt_ev.is_quitting.load(Ordering::SeqCst) {
+                            api.prevent_close();
+                            hide_main_window(&h_ev, &rt_ev);
+                        }
+                    }
+                    WindowEvent::Focused(false) => {
+                        if rt_ev.is_revealing.load(Ordering::SeqCst)
+                            || rt_ev.is_pinned.load(Ordering::Relaxed)
+                            || rt_ev.is_modal_open.load(Ordering::Relaxed)
+                            || rt_ev.is_quitting.load(Ordering::Relaxed)
+                            || rt_ev.snip_visible.load(Ordering::Relaxed)
+                            || in_focus_grace(&rt_ev)
+                        {
+                            return;
+                        }
+                        let recently_shown = rt_ev
+                            .last_shown_at
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .map(|t| t.elapsed() < Duration::from_millis(320))
+                            .unwrap_or(false);
+                        if recently_shown {
+                            return;
+                        }
+                        let h_check = h_ev.clone();
+                        let rt_check = rt_ev.clone();
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(40));
+                            if platform::is_foreground_system_flyout() {
+                                return;
+                            }
+                            if rt_check.is_revealing.load(Ordering::SeqCst)
+                                || rt_check.is_pinned.load(Ordering::Relaxed)
+                                || rt_check.is_modal_open.load(Ordering::Relaxed)
+                                || rt_check.is_quitting.load(Ordering::Relaxed)
+                                || rt_check.snip_visible.load(Ordering::Relaxed)
+                                || in_focus_grace(&rt_check)
+                            {
+                                return;
+                            }
+                            if let Some(w) = h_check.get_webview_window("main") {
+                                if w.is_focused().unwrap_or(false) {
+                                    return;
+                                }
+                            }
+                            hide_main_window(&h_check, &rt_check);
+                        });
+                    }
+                    WindowEvent::Resized(phys_size) => {
+                        if phys_size.width == 0
+                            || phys_size.height == 0
+                            || is_resize_save_suppressed(&rt_ev)
+                        {
+                            return;
+                        }
+                        if let Some(w) = h_ev.get_webview_window("main") {
+                            if !w.is_visible().unwrap_or(false) {
+                                return;
+                            }
+                        }
+                        let seq = rt_ev.window_resize_seq.fetch_add(1, Ordering::SeqCst) + 1;
+                        let h_save = h_ev.clone();
+                        let rt_save = rt_ev.clone();
+                        let pw = phys_size.width as f64;
+                        let ph = phys_size.height as f64;
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(350));
+                            if rt_save.window_resize_seq.load(Ordering::SeqCst) != seq
+                                || is_resize_save_suppressed(&rt_save)
+                            {
+                                return;
+                            }
+                            let scale = h_save
+                                .get_webview_window("main")
+                                .and_then(|w| w.scale_factor().ok())
+                                .unwrap_or(1.0)
+                                .max(0.5);
+                            let lw = (pw / scale).round().clamp(376.0, 1400.0) as u32;
+                            let lh = (ph / scale).round().clamp(420.0, 1100.0) as u32;
+                            rt_save.store.save_config(&json!({
+                                "general": {
+                                    "customWindowWidth": lw,
+                                    "customWindowHeight": lh
+                                }
+                            }));
+                        });
+                    }
+                    _ => {}
+                });
+            }
 
             bind_hotkeys(&handle, &rt_setup);
             rebuild_tray_menu(&handle, &rt_setup);
 
             // Show main window on normal launch; stay silently in tray on --autostart
             if !rt_setup.is_autostart_launch {
-                show_main_window(&handle, &rt_setup, false, true, true, None, false);
+                show_main_window_ex(&handle, &rt_setup, false, true, true, None, false, true);
             }
 
             // Pre-warm hidden snip window on Windows for instant Alt+2 response

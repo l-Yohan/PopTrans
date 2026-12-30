@@ -115,11 +115,6 @@ if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 $ZipPath = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64.zip"
 if (-not (Test-Path $ZipPath)) { throw "Missing release zip: $ZipPath" }
 
-$LiteCompatZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-lite.zip"
-$FullCompatZip = Join-Path $RootDir "dist\PopTrans-$Tag-win-x64-full.zip"
-Copy-Item -LiteralPath $ZipPath -Destination $LiteCompatZip -Force
-Copy-Item -LiteralPath $ZipPath -Destination $FullCompatZip -Force
-
 $ZipSize = "$([math]::Round((Get-Item $ZipPath).Length / 1MB, 2)) MB"
 
 Write-Host "[4/6] Security check (ensuring zero private data in git index)..."
@@ -143,15 +138,15 @@ $ReleaseNotes = @"
 | 平台 | 产物 | 体积 | 说明 |
 | --- | --- | --- | --- |
 | **Windows x64** | ``PopTrans-$Tag-win-x64.zip`` | **~$ZipSize** | 单文件绿色便携版，复用系统 WebView2 + 原生 WinRT OCR（解压双击即用） |
-| **macOS** | GitHub Actions 自动构建 | ~5 MB | 推送 tag 后由 CI 自动产出 Apple Silicon / Intel ``.dmg`` |
+| **macOS** | ``PopTrans-$Tag-macos-aarch64.dmg`` / ``PopTrans-$Tag-macos-x64.dmg`` | ~4 MB | 推送 tag 后由 GitHub Actions 自动构建 Apple Silicon / Intel ``.dmg`` |
 
-> **旧版一键无缝升级**：旧版 Lite 与旧版 Electron Full 用户可直接在应用内点击「立即更新」原地升级（兼容资产 ``-win-x64-lite.zip`` / ``-win-x64-full.zip`` 与主包完全一致），自动保留 ``data/`` 配置与历史、迁移旧 Full 版 PP-OCRv4 至 ``data/rapidocr/`` 并清理旧版残留运行库。
+> **说明**：自 v3.2.2 起不再区分 ``lite`` / ``full`` 包，统一提供 Windows 与 macOS 默认安装包；现有配置与历史自动保留在 ``data/`` 中，如需高精度 PP-OCRv4 可按需放入 ``data/rapidocr/``。
 
 ### 本版更新内容
 $($EntryLines -join "`n")
 "@
 
-& $GhExe release create $Tag $ZipPath $LiteCompatZip $FullCompatZip --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
+& $GhExe release create $Tag $ZipPath --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
 
 Write-Host "Release $Tag published! ($ZipSize)"

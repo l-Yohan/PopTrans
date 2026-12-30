@@ -76,7 +76,8 @@ mod imp {
         REG_BINARY, REG_SZ,
     };
     use windows_sys::Win32::System::Threading::{
-        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+        AttachThreadInput, GetCurrentThreadId, OpenProcess, QueryFullProcessImageNameW,
+        PROCESS_QUERY_LIMITED_INFORMATION,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetAsyncKeyState, MapVirtualKeyW, SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT,
@@ -84,11 +85,13 @@ mod imp {
         VK_LWIN, VK_MENU, VK_RBUTTON, VK_RCONTROL, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SHIFT,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongW,
-        GetWindowRect, GetWindowThreadProcessId, MessageBoxW, SetWindowLongW, SetWindowPos,
-        WindowFromPoint, GWL_EXSTYLE, GWL_STYLE, IDYES, MB_ICONERROR, MB_ICONWARNING, MB_OK,
-        MB_YESNO, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN,
-        SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WS_BORDER, WS_CAPTION,
+        BringWindowToTop, GetClassNameW, GetCursorPos, GetForegroundWindow,
+        GetSystemMetrics, GetWindowLongW, GetWindowRect, GetWindowThreadProcessId, IsIconic,
+        MessageBoxW, SetForegroundWindow, SetWindowLongW, SetWindowPos, ShowWindow,
+        WindowFromPoint, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST, IDYES, MB_ICONERROR,
+        MB_ICONWARNING, MB_OK, MB_YESNO, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
+        SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_NOZORDER, SWP_SHOWWINDOW, SW_RESTORE, SW_SHOW, WS_BORDER, WS_CAPTION,
         WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_DLGFRAME, WS_EX_CLIENTEDGE, WS_EX_DLGMODALFRAME,
         WS_EX_WINDOWEDGE, WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_POPUP, WS_SYSMENU, WS_THICKFRAME,
     };
@@ -130,6 +133,42 @@ mod imp {
                     0,
                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
                 );
+            }
+        }
+    }
+
+    pub fn force_focus_window(win: &tauri::WebviewWindow) {
+        if let Ok(hwnd) = win.hwnd() {
+            unsafe {
+                let raw_hwnd = hwnd.0 as HWND;
+                if IsIconic(raw_hwnd) != 0 {
+                    ShowWindow(raw_hwnd, SW_RESTORE);
+                } else {
+                    ShowWindow(raw_hwnd, SW_SHOW);
+                }
+                SetWindowPos(
+                    raw_hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+                let fg = GetForegroundWindow();
+                let fg_tid = if !fg.is_null() {
+                    GetWindowThreadProcessId(fg, std::ptr::null_mut())
+                } else {
+                    0
+                };
+                let cur_tid = GetCurrentThreadId();
+                let attached =
+                    fg_tid != 0 && fg_tid != cur_tid && AttachThreadInput(fg_tid, cur_tid, 1) != 0;
+                BringWindowToTop(raw_hwnd);
+                SetForegroundWindow(raw_hwnd);
+                if attached {
+                    AttachThreadInput(fg_tid, cur_tid, 0);
+                }
             }
         }
     }
@@ -824,6 +863,11 @@ mod imp {
     }
 
     pub fn is_webview2_installed() -> bool {
+        if let Some(val) = std::env::var_os("WEBVIEW2_BROWSER_EXECUTABLE_FOLDER") {
+            if !val.is_empty() {
+                return true;
+            }
+        }
         let keys = [
             (
                 HKEY_LOCAL_MACHINE,
@@ -897,6 +941,7 @@ mod imp {
     use std::time::Duration;
 
     pub fn strip_windows_frame_border(_win: &tauri::WebviewWindow) {}
+    pub fn force_focus_window(_win: &tauri::WebviewWindow) {}
 
     pub fn read_clipboard_image_rgb() -> Result<RgbImage, String> {
         let mut cb = Clipboard::new().map_err(|e| format!("访问剪贴板失败: {}", e))?;
@@ -1022,6 +1067,7 @@ mod imp {
     use std::sync::Arc;
 
     pub fn strip_windows_frame_border(_win: &tauri::WebviewWindow) {}
+    pub fn force_focus_window(_win: &tauri::WebviewWindow) {}
     pub fn read_clipboard_image_rgb() -> Result<RgbImage, String> {
         Err("当前平台不支持直接读取剪贴板图片".to_string())
     }

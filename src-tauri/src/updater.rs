@@ -55,7 +55,7 @@ pub fn compare_semver(a: &str, b: &str) -> i32 {
 fn pick_best_asset(assets: &[Value]) -> Option<&Value> {
     #[cfg(target_os = "windows")]
     {
-        let suffixes = ["-win-x64.zip", "-win-x64-lite.zip", "-win-x64-full.zip"];
+        let suffixes = ["-win-x64.zip"];
         for suf in suffixes {
             if let Some(a) = assets.iter().find(|item| {
                 item.get("name")

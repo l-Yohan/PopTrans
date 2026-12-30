@@ -83,6 +83,24 @@ jobs:
           $stage = "release-assets/PopTrans-v$ver-win-x64"
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
           Copy-Item "src-tauri/target/${{ matrix.target }}/release/PopTrans.exe" "$stage/PopTrans.exe" -Force
+          $guide = @"
+          PopTrans v$ver — Rust + Tauri 2 跨平台轻量版 (Windows x64)
+          ==============================================================
+
+          【特点】
+          - 基于 Rust + Tauri 2 原生重构，彻底告别百兆 Electron，单文件绿色便携、低内存、启动飞快。
+          - 复用系统 Edge WebView2 渲染，内置全部 12 个主流翻译引擎 + Windows 原生离线 OCR。
+          - 可选高精度 OCR：将 RapidOCR-json.exe 与 PP-OCRv4 models 放入同目录 data\rapidocr\ 即可自动启用。
+          - 绿色便携：配置、历史与缓存均保存在同目录 data\ 文件夹内，完全兼容旧版配置。
+
+          【默认全局快捷键】（可在界面右上角设置图标「全局热键」自定义）
+          - Alt + 1 ：全局划词翻译
+          - Alt + 2 ：全局框选截图 OCR 翻译
+          - Alt + A ：全局唤出 / 隐藏翻译浮窗
+          - Alt + C ：复制首条译文
+          - Esc     ：隐藏浮窗
+          "@
+          [System.IO.File]::WriteAllText((Join-Path $stage '使用说明.txt'), $guide, (New-Object System.Text.UTF8Encoding($false)))
           Compress-Archive -Path $stage -DestinationPath "release-assets/PopTrans-v$ver-win-x64.zip" -Force
           Remove-Item $stage -Recurse -Force
 

@@ -2,6 +2,10 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/PopTrans/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v3.2.2] - 2026-12-30
+
+- 修复部分 Windows 环境下双击启动无响应、无托盘图标且进程残留的问题（前置 WebView2 检测与托盘注册、新增 12s 初始化超时看门狗与错误引导、优化冷启动首帧呈现与前台聚焦防误隐藏）；精简发布资产为默认 Windows 与 macOS 安装包，移除旧版 lite/full 兼容包
+
 ## [v3.2.1] - 2026-12-30
 
 - 修复部分 Windows 用户更新后打不开的问题：不再删除 WinBob.exe 兼容跳转器并重新随包附带（兼容旧 WinBob 快捷方式与 v2.x 原地升级）

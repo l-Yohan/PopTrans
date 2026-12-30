@@ -34,18 +34,6 @@ New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 
 Copy-Item $ExePath (Join-Path $StageDir 'PopTrans.exe') -Force
 
-# Compile legacy WinBob.exe compatibility forwarder (~13 KB) so old WinBob v2.x shortcuts & updaters keep working
-$CscExe = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$LegacySrc = Join-Path $RootDir 'native\LegacyWinBobLauncher.cs'
-$IcoPath = Join-Path $RootDir 'assets\poptrans.ico'
-if ((Test-Path $CscExe) -and (Test-Path $LegacySrc)) {
-  $WinBobOut = Join-Path $StageDir 'WinBob.exe'
-  $cscArgs = @('/nologo', '/optimize+', '/target:winexe', '/platform:x64', "/out:$WinBobOut", $LegacySrc)
-  if (Test-Path $IcoPath) { $cscArgs = @("/win32icon:$IcoPath") + $cscArgs }
-  & $CscExe @cscArgs
-  if ($LASTEXITCODE -ne 0) { Write-Warning "Failed to compile legacy WinBob.exe forwarder." }
-}
-
 $Guide = @"
 PopTrans v$Version — Rust + Tauri 2 跨平台轻量版 (Windows x64)
 ==============================================================

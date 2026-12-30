@@ -83,12 +83,6 @@ jobs:
           $stage = "release-assets/PopTrans-v$ver-win-x64"
           New-Item -ItemType Directory -Path $stage -Force | Out-Null
           Copy-Item "src-tauri/target/${{ matrix.target }}/release/PopTrans.exe" "$stage/PopTrans.exe" -Force
-          $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-          if ((Test-Path $csc) -and (Test-Path 'native/LegacyWinBobLauncher.cs')) {
-            $cscArgs = @('/nologo', '/optimize+', '/target:winexe', '/platform:x64', "/out:$stage/WinBob.exe", 'native/LegacyWinBobLauncher.cs')
-            if (Test-Path 'assets/poptrans.ico') { $cscArgs = @('/win32icon:assets/poptrans.ico') + $cscArgs }
-            & $csc @cscArgs
-          }
           Compress-Archive -Path $stage -DestinationPath "release-assets/PopTrans-v$ver-win-x64.zip" -Force
           Remove-Item $stage -Recurse -Force
 

@@ -3,8 +3,8 @@
 灵感源自 macOS **Bob**，专为 Windows 打造的轻量、高性能、高颜值液态水滴玻璃（Liquid Droplet Glass）桌面翻译软件。
 
 > **双版本免安装绿色便携包**：前往右侧 **[Releases](https://github.com/l-Yohan/WinBob/releases/latest)** 按需自选，下载解压后**双击 `WinBob.exe` 即可直接使用**：
-> - **极致轻量版（推荐，~0.3 MB）**：`WinBob-v2.3.2-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
-> - **独立全量版（精简 Electron，~110 MB）**：`WinBob-v2.3.2-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载。
+> - **极致轻量版（推荐，~0.3 MB）**：`WinBob-v2.3.3-win-x64-lite.zip` — 原生 C# + 系统自带 WebView2，单进程、极低内存、秒下即用（Win11 / 常规 Win10 推荐）；
+> - **独立全量版（精简 Electron，~110 MB）**：`WinBob-v2.3.3-win-x64-full.zip` — 完全自带内核不依赖 WebView2 + 内置 PP-OCRv4 高精度离线 OCR + 支持外部 JS 自定义插件热加载。
 > 两版界面（7 套主题含「纯白极简」「液态玻璃」）、快捷键、12 个内置翻译引擎、开机静默自启及 `data/config.json` 配置 **100% 互通**。
 
 ---
@@ -41,7 +41,7 @@
 
 ## 其他电脑快速下载使用
 
-1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.3.2-win-x64-full.zip`（含 PP-OCRv4 高精度离线 OCR）或 `WinBob-v2.3.2-win-x64-lite.zip`（极致轻量）。
+1. 打开 **[Releases 页面](https://github.com/l-Yohan/WinBob/releases/latest)**，下载 `WinBob-v2.3.3-win-x64-full.zip`（含 PP-OCRv4 高精度离线 OCR）或 `WinBob-v2.3.3-win-x64-lite.zip`（极致轻量）。
 2. 解压到任意文件夹（例如 `D:\WinBob`）。
 3. 双击 **`WinBob.exe`** 启动：
    - 所有配置、历史与缓存自动保存在同目录 `data/` 下，不污染系统盘；

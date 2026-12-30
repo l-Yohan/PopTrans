@@ -2,6 +2,11 @@
 
 所有版本均永久保存在 [GitHub Releases](https://github.com/l-Yohan/WinBob/releases) 及对应 Git Tag 中，可随时回溯或下载历史便携版。
 
+## [v2.3.3] - 2026-12-30
+
+- 修复 Lite 轻量版 WebView2 后台线程跨线程访问 CoreWebView2 导致 RPC（初始化、插件列表加载、AppKey 保存与测试、翻译与更新）无响应的问题，全面恢复 12 个内置引擎 AppKey 自定义配置
+- 优化插件 AppKey 保存状态校验与错误提示，完善 Lite 版设置中心插件说明文案
+
 ## [v2.3.2] - 2026-12-29
 
 - 修复发版脚本正则替换 ${1} 后紧跟版本号数字导致 public/index.html 内联脚本语法异常的问题（并在发版流程内新增 JS 语法自动校验，杜绝同类问题）

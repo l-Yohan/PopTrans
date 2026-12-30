@@ -125,7 +125,7 @@ namespace WinBobLite
                 NativeServices.ApplyRoundedWindow(this, 16);
                 NativeServices.WarmupOcrAsync();
                 RegisterGlobalHotkeys();
-                Task.Run(() =>
+                ThreadPool.QueueUserWorkItem(_ =>
                 {
                     Thread.Sleep(6000);
                     if (!_isQuitting) RunUpdateCheckSync(true);
@@ -535,6 +535,7 @@ namespace WinBobLite
             string userDataDir = Path.Combine(ConfigStore.DataDir, "userdata");
             Directory.CreateDirectory(userDataDir);
             var env = await CoreWebView2Environment.CreateAsync(null, userDataDir);
+            if (!_webView.IsHandleCreated) { _webView.CreateControl(); var _ = _webView.Handle; }
             await _webView.EnsureCoreWebView2Async(env);
 
             var core = _webView.CoreWebView2;
@@ -626,10 +627,26 @@ namespace WinBobLite
 
         void PostWebMessage(object obj)
         {
-            if (_webView == null || _webView.CoreWebView2 == null || IsDisposed) return;
-            string json = JsonUtil.Serialize(obj);
-            if (InvokeRequired) BeginInvoke((Action)(() => { try { if (!IsDisposed && _webView.CoreWebView2 != null) _webView.CoreWebView2.PostWebMessageAsJson(json); } catch { } }));
-            else { try { _webView.CoreWebView2.PostWebMessageAsJson(json); } catch { } }
+            if (_webView == null || IsDisposed) return;
+            string json;
+            try { json = JsonUtil.Serialize(obj); } catch { return; }
+            Action send = () =>
+            {
+                try
+                {
+                    if (!IsDisposed && _webView != null && _webView.CoreWebView2 != null)
+                        _webView.CoreWebView2.PostWebMessageAsJson(json);
+                }
+                catch { }
+            };
+            if (InvokeRequired)
+            {
+                try { if (IsHandleCreated && !IsDisposed) BeginInvoke(send); } catch { }
+            }
+            else
+            {
+                send();
+            }
         }
 
         void SendQuickAction(Dictionary<string, object> payload)
@@ -726,7 +743,12 @@ namespace WinBobLite
                     if (gen.ContainsKey("alwaysOnTop"))
                     {
                         _isPinned = JsonUtil.GetBool(gen, "alwaysOnTop");
-                        Invoke((Action)RebuildTrayMenu);
+                        Invoke((Action)(() =>
+                        {
+                            if (_isPinned) _outsideTimer.Stop();
+                            else if (Visible) StartOutsideTimer();
+                            RebuildTrayMenu();
+                        }));
                     }
                     return new Dictionary<string, object> { { "ok", true }, { "config", saved }, { "hotkeyStatus", _hotkeyStatus } };
                 }

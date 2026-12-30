@@ -1167,7 +1167,7 @@
         <div class="drawer-header">
           <div class="drawer-title" style="display:flex; align-items:center; gap:6px;">
             <span>WinBob 设置中心</span>
-            <span class="brand-badge" id="appVersionBadge">v2.3.2</span>
+            <span class="brand-badge" id="appVersionBadge">v2.3.3</span>
           </div>
           <div style="display:flex; gap:5px; align-items:center;">
             <button class="cfg-toggle-btn" id="reloadPluginsBtn" title="重新扫描外部自定义插件目录">刷新插件</button>
@@ -1322,7 +1322,7 @@
     let appConfig = null;
     let appHistory = [];
     let defaultShortcuts = {};
-    let appVersion = '2.3.2';
+    let appVersion = '2.3.3';
     let appReleasesUrl = 'https://github.com/l-Yohan/WinBob/releases';
     let customPluginDir = '';
     let currentSettingsTab = 'plugins';
@@ -2370,6 +2370,12 @@
       }
     }
 
+    function isPluginKeyConfigured(p, cfg) {
+      if (!p || !p.requiresKey) return true;
+      const c = cfg || {};
+      return Boolean(c.apiKey || c.appKey || c.token || c.secretKey || c.accessKeyId || c.customUrl || c.endpoint || (c.baseUrl && /127\.0\.0\.1|localhost/.test(c.baseUrl)));
+    }
+
     function buildPluginsPane() {
       const container = document.getElementById('pane-plugins');
       const proxyVal = appConfig?.general?.proxyUrl || '';
@@ -2396,9 +2402,7 @@
         const cfg = appConfig?.plugins?.[p.id] || {};
         const isEnabled = Boolean(cfg.enabled);
         const hasFields = p.fields && p.fields.length > 0;
-        const hasKey = p.requiresKey
-          ? Boolean(cfg.apiKey || cfg.appKey || cfg.token || cfg.secretKey || cfg.accessKeyId || cfg.customUrl || cfg.endpoint || (cfg.baseUrl && /127\.0\.0\.1|localhost/.test(cfg.baseUrl)))
-          : true;
+        const hasKey = isPluginKeyConfigured(p, cfg);
 
         html += `
           <div class="plugin-config-card" data-card-plugin="${p.id}">
@@ -2540,12 +2544,29 @@
           const form = container.querySelector(`[data-form-plugin="${pid}"]`);
           const patchData = collectFormValues(form);
           patchData.enabled = true;
-          await saveConfigPatch({ plugins: { [pid]: patchData } });
-          const cb = container.querySelector(`[data-toggle-plugin="${pid}"]`);
-          if (cb) cb.checked = true;
-          const ks = container.querySelector(`[data-key-status="${pid}"]`);
-          if (ks) { ks.className = 'engine-tag fast'; ks.textContent = '已填Key'; }
-          showToast('Key 已保存并启用');
+          btn.disabled = true;
+          try {
+            const res = await saveConfigPatch({ plugins: { [pid]: patchData } });
+            if (!res || !res.ok) {
+              showToast(`保存失败：${(res && res.error) || '请重试'}`);
+              return;
+            }
+            const plugin = appPlugins.find(x => x.id === pid);
+            const savedCfg = res.config?.plugins?.[pid] || patchData;
+            const keyReady = isPluginKeyConfigured(plugin, savedCfg);
+            const cb = container.querySelector(`[data-toggle-plugin="${pid}"]`);
+            if (cb) cb.checked = true;
+            const ks = container.querySelector(`[data-key-status="${pid}"]`);
+            if (ks) {
+              ks.className = `engine-tag ${keyReady ? 'fast' : 'err'}`;
+              ks.textContent = keyReady ? '已填Key' : '待填Key';
+            }
+            showToast(keyReady ? 'Key 已保存并启用' : '配置已保存并启用（尚未填写 Key）');
+          } catch (e) {
+            showToast(`保存失败：${e.message || '未知错误'}`);
+          } finally {
+            btn.disabled = false;
+          }
         });
       });
 
@@ -2759,10 +2780,15 @@
           <h4>已内置 12 个 Bob 主流引擎</h4>
           <p>有道/牛津词典、微软 Bing、Google、AI 大模型（DeepSeek/OpenAI/通义/智谱/Kimi/Gemini/Ollama）、<strong>小牛翻译、彩云小译、腾讯翻译君、火山翻译、阿里云翻译</strong>、DeepL/DeepLX、百度翻译、有道智云。</p>
         </div>
+        ${(window.winbob && window.winbob.isWebView2) ? `
+        <div class="guide-card">
+          <h4>Lite 轻量版插件说明</h4>
+          <p>当前 Lite 版已内置全部 12 个主流翻译引擎，直接在「翻译插件」页即可配置各引擎 AppKey、测试连通性并保存启用（<code>data/config.json</code> 与 Full 版 100% 互通）。如需外部 JS 自定义插件热加载，可下载 Full 全量版。</p>
+        </div>` : `
         <div class="guide-card">
           <h4>接入更多第三方接口（外部插件热加载）</h4>
           <p>打开 <code>${escapeHtml(customPluginDir || 'custom-plugins')}</code>，复制 <code>_example.plugin.js.txt</code> 改名为 <code>xxx.js</code>，写好 <code>fields</code> 与 <code>translate()</code> 后点右上角 <strong>「刷新插件」</strong> 即可免重启加载！</p>
-        </div>
+        </div>`}
       `;
       container.querySelector('#checkUpdateBtn').addEventListener('click', triggerManualCheckUpdate);
       const applyBtn = container.querySelector('#applyUpdateBtn');

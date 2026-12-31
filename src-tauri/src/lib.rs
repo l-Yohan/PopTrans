@@ -1985,6 +1985,8 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             {
                 use tauri_plugin_autostart::ManagerExt;
+                // Menu bar accessory: keep translation windows usable without a Dock icon.
+                app.set_activation_policy(tauri::ActivationPolicy::Accessory);
                 rt_setup.hotkeys.attach_app(handle.clone());
                 let enabled = handle.autolaunch().is_enabled().unwrap_or(false);
                 *rt_setup.autostart.lock().unwrap_or_else(|e| e.into_inner()) = AutoStartStatus {
@@ -2007,7 +2009,7 @@ pub fn run() {
             let rt_menu = rt_setup.clone();
             let h_click = handle.clone();
             let rt_click = rt_setup.clone();
-            if let Err(e) = tray_builder
+            let tray_ready = if let Err(e) = tray_builder
                 .on_menu_event(move |_app, event| match event.id().as_ref() {
                     "tray_toggle" => {
                         if let Some(w) = h_menu.get_webview_window("main") {
@@ -2110,9 +2112,14 @@ pub fn run() {
                     &rt_setup.store.data_dir,
                     &format!("Tray icon build failed: {}", e),
                 );
+                // Keep the app accessible if its only menu bar entry fails to initialize.
+                #[cfg(target_os = "macos")]
+                app.set_activation_policy(tauri::ActivationPolicy::Regular);
+                false
             } else {
                 rebuild_tray_menu(&handle, &rt_setup);
-            }
+                true
+            };
 
             let init_cfg = rt_setup.store.load_config();
             let (w, h, min_width) = window_geometry(&init_cfg);
@@ -2320,8 +2327,14 @@ pub fn run() {
             bind_hotkeys(&handle, &rt_setup);
             rebuild_tray_menu(&handle, &rt_setup);
 
-            // Show main window on normal launch; stay silently in tray on --autostart
-            if !rt_setup.is_autostart_launch {
+            // macOS starts quietly in the menu bar; Windows keeps its existing launch behavior.
+            // If the macOS menu bar icon failed, open the window as a recovery entry point.
+            let show_on_launch = if cfg!(target_os = "macos") {
+                !tray_ready
+            } else {
+                !rt_setup.is_autostart_launch
+            };
+            if show_on_launch {
                 show_main_window_ex(&handle, &rt_setup, false, true, true, None, false, true);
             }
 

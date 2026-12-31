@@ -74,3 +74,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-tauri.ps1
 ```bash
 cargo tauri build --config src-tauri/tauri.macos.conf.json
 ```
+
+从当前源码构建的 macOS 版默认静默驻留顶部菜单栏，不在 Dock 中显示图标。左键点击菜单栏 PopTrans 图标可唤出或隐藏翻译窗口，右键可查看快捷操作、检查更新与退出；全局快捷键保持不变。若菜单栏图标初始化失败，则恢复普通应用模式并显示主窗口。Windows 版启动与任务栏行为不变。
+
+也可以直接构建当前 Mac 架构并安装本地版本（无需发布到 GitHub）：
+
+```bash
+bash scripts/build-install-macos.sh --install
+```
+
+该脚本需要 Rust/Cargo、Node.js/npm 和 Xcode Command Line Tools。它将校验签名、版本、架构及菜单栏模式，保存本地 DMG 至 `dist/local-macos/`，备份已安装的 `/Applications/PopTrans.app` 后替换。原有下载文件、用户配置与翻译历史不会被删除。省略 `--install` 时仅构建并校验，不替换应用。

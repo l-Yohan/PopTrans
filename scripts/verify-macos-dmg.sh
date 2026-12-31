@@ -28,6 +28,7 @@ codesign --display --verbose=2 "$app"
 plist="$app/Contents/Info.plist"
 [[ $(plutil -extract CFBundleShortVersionString raw "$plist") == "$version" ]]
 [[ $(plutil -extract CFBundleIdentifier raw "$plist") == com.poptrans.app ]]
+[[ $(plutil -extract LSUIElement raw "$plist") == true ]]
 exe="$app/Contents/MacOS/PopTrans"
 [[ -x "$exe" && $(lipo -archs "$exe") == "$arch" ]]
 echo "Verified $version ($arch) from $dmg"

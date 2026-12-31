@@ -1256,6 +1256,17 @@ async fn translate_google_free(
             .trim_start_matches("http://")
             .trim_end_matches('/')
     };
+    let host_lower = host.to_ascii_lowercase();
+    if host_lower.starts_with("127.")
+        || host_lower == "localhost"
+        || host_lower.starts_with("localhost:")
+        || host_lower.starts_with("[::1]")
+    {
+        return Err(format!(
+            "接口域名不应填写本地代理地址 ({})，请改填到插件页顶部「网络代理」，这里留空或填 translate.googleapis.com",
+            host
+        ));
+    }
     let sl = google_lang(from);
     let tl = if to == "auto" {
         "zh-CN"
@@ -1297,10 +1308,15 @@ async fn translate_google_free(
                 }));
             }
             Ok(resp) => {
-                last_err = format!(
-                    "Google 翻译请求失败 (HTTP {})，可检查代理设置",
-                    resp.status().as_u16()
-                );
+                let status = resp.status().as_u16();
+                last_err = if status == 429 {
+                    "Google 翻译触发频率限制 (HTTP 429)，建议切换代理节点或稍后再试".to_string()
+                } else {
+                    format!(
+                        "Google 翻译请求失败 (HTTP {})，可检查代理设置",
+                        status
+                    )
+                };
             }
             Err(e) => {
                 last_err = format!("Google 翻译请求失败: {}", e);

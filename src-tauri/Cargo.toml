@@ -1,6 +1,6 @@
 [package]
 name = "poptrans"
-version = "3.2.5"
+version = "3.2.6"
 description = "PopTrans — Ultra-Fast Cross-Platform Desktop Translator & Native OCR"
 authors = ["PopTrans"]
 edition = "2021"

@@ -1,13 +1,10 @@
-use image::RgbImage;
-
 #[derive(Debug, Clone)]
 pub struct CapturedScreen {
     pub x: i32,
     pub y: i32,
     pub width: i32,
     pub height: i32,
-    pub image: RgbImage,
-    pub jpeg_bytes: Vec<u8>,
+    pub image: image::RgbaImage,
 }
 
 #[derive(Debug, Clone)]
@@ -47,10 +44,8 @@ pub fn is_system_flyout_process_or_class(proc_name: &str, class_name: &str) -> b
 #[cfg(target_os = "windows")]
 mod imp {
     use super::{AutoStartStatus, CapturedScreen};
-    use image::codecs::jpeg::JpegEncoder;
     use image::RgbImage;
     use std::ffi::OsStr;
-    use std::io::Cursor;
     use std::os::windows::ffi::OsStrExt;
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::Arc;
@@ -386,12 +381,13 @@ mod imp {
         send_inputs(&[make_key(VK_LCONTROL, true)]);
     }
 
-    fn wait_clipboard_change(seq_before: u32, max_loops: usize) -> bool {
-        for _ in 0..max_loops {
-            thread::sleep(Duration::from_millis(6));
+    fn wait_clipboard_change(seq_before: u32, max_ms: u64) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_millis(max_ms) {
             if unsafe { GetClipboardSequenceNumber() } != seq_before {
                 return true;
             }
+            thread::sleep(Duration::from_millis(if start.elapsed().as_millis() < 50 { 3 } else { 10 }));
         }
         false
     }
@@ -420,36 +416,53 @@ mod imp {
             send_inputs(&[make_key(VK_MENU_MASK, false), make_key(VK_MENU_MASK, true)]);
         }
 
-        let prev_text = try_get_clipboard_text();
-        let had_text = !prev_text.is_empty();
-        let seq_before = unsafe { GetClipboardSequenceNumber() };
 
         if !wait_modifiers_release(1000) {
             return String::new();
         }
 
-        thread::sleep(Duration::from_millis(16));
+        let prev_text = try_get_clipboard_text();
+        let had_text = !prev_text.is_empty();
+        let seq_before = unsafe { GetClipboardSequenceNumber() };
         send_safe_ctrl_c();
-        let mut changed = wait_clipboard_change(seq_before, 36);
+        let mut changed = wait_clipboard_change(seq_before, 500);
 
         if !changed && fg_class.to_ascii_lowercase().starts_with("chrome_widgetwin") {
             send_inputs(&[make_key(VK_ESCAPE, false), make_key(VK_ESCAPE, true)]);
             thread::sleep(Duration::from_millis(28));
             send_safe_ctrl_c();
-            changed = wait_clipboard_change(seq_before, 36);
+            changed = wait_clipboard_change(seq_before, 500);
         }
 
+        let copied_seq = unsafe { GetClipboardSequenceNumber() };
         let selected = if changed {
             try_get_clipboard_text()
         } else {
             String::new()
         };
 
-        if changed && had_text && selected != prev_text {
+        if changed && had_text && selected != prev_text && unsafe { GetClipboardSequenceNumber() } == copied_seq {
             try_set_clipboard_text(&prev_text);
         }
 
         selected
+    }
+
+    // GetDIBits returns top-down BGRX. Canvas ImageData consumes straight RGBA.
+    // Keep this one lossless frame both for the overlay and the subsequent OCR crop.
+    fn screen_pixels(mut bgrx: Vec<u8>, w: u32, h: u32) -> Result<image::RgbaImage, String> {
+        for pixel in bgrx.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            pixel[3] = 255;
+        }
+        image::RgbaImage::from_raw(w, h, bgrx).ok_or_else(|| "构造截图图像失败".into())
+    }
+
+    #[test]
+    fn preserves_small_color_details_and_ignores_reserved_byte() {
+        let data = vec![10, 20, 30, 0, 255, 0, 1, 15, 0, 0, 0, 0, 255, 255, 255, 0];
+        let pixels = screen_pixels(data, 2, 2).unwrap();
+        assert_eq!(pixels.as_raw(), &[30,20,10,255, 1,0,255,255, 0,0,0,255, 255,255,255,255]);
     }
 
     pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
@@ -480,7 +493,7 @@ mod imp {
             }
 
             let old = SelectObject(hdc_mem, hbm);
-            BitBlt(hdc_mem, 0, 0, w, h, hdc_screen, x, y, SRCCOPY);
+            let copied = BitBlt(hdc_mem, 0, 0, w, h, hdc_screen, x, y, SRCCOPY);
             SelectObject(hdc_mem, old);
 
             let mut bmi = BITMAPINFO {
@@ -515,47 +528,20 @@ mod imp {
             DeleteDC(hdc_mem);
             ReleaseDC(std::ptr::null_mut(), hdc_screen);
 
-            if got == 0 {
+            if copied == 0 || got != h {
                 return Err("读取屏幕像素失败".to_string());
             }
-
-            let mut rgb = Vec::with_capacity((w as usize) * (h as usize) * 3);
-            for chunk in bgra.chunks_exact(4) {
-                rgb.push(chunk[2]); // R
-                rgb.push(chunk[1]); // G
-                rgb.push(chunk[0]); // B
-            }
-            let img = RgbImage::from_raw(w as u32, h as u32, rgb)
-                .ok_or_else(|| "构造截图图像失败".to_string())?;
-
-            let mut jpeg_bytes = Vec::new();
-            {
-                let mut enc = JpegEncoder::new_with_quality(Cursor::new(&mut jpeg_bytes), 88);
-                enc.encode_image(&img)
-                    .map_err(|e| format!("编码截图预览失败: {}", e))?;
-            }
-
+            let img = screen_pixels(bgra, w as u32, h as u32)?;
             Ok(CapturedScreen {
                 x,
                 y,
                 width: w,
                 height: h,
                 image: img,
-                jpeg_bytes,
             })
         }
     }
 
-    pub fn get_cursor_pos() -> Option<(i32, i32)> {
-        unsafe {
-            let mut pt = POINT { x: 0, y: 0 };
-            if GetCursorPos(&mut pt) != 0 {
-                Some((pt.x, pt.y))
-            } else {
-                None
-            }
-        }
-    }
 
     fn hwnd_is_system_flyout(hwnd: HWND) -> bool {
         if hwnd.is_null() {
@@ -1083,8 +1069,8 @@ mod imp {
     use std::process::Command;
     use std::sync::atomic::AtomicBool;
     use std::sync::Arc;
-    use std::thread;
-    use std::time::Duration;
+    #[link(name = "CoreGraphics", kind = "framework")]
+    extern "C" { fn CGPreflightScreenCaptureAccess() -> bool; }
 
     pub fn strip_windows_frame_border(_win: &tauri::WebviewWindow) {}
     pub fn force_focus_window(_win: &tauri::WebviewWindow) {}
@@ -1105,39 +1091,48 @@ mod imp {
         RgbImage::from_raw(w, h, rgb).ok_or_else(|| "转换剪贴板图片失败".to_string())
     }
 
-    pub fn grab_selection_text() -> String {
-        let mut cb = match Clipboard::new() {
-            Ok(c) => c,
-            Err(_) => return String::new(),
-        };
-        let prev_text = cb.get_text().unwrap_or_default();
-        let sentinel = format!(
-            "__POPTRANS_CLIP_SENTINEL_{}__",
-            chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
-        );
-        let _ = cb.set_text(&sentinel);
-
-        thread::sleep(Duration::from_millis(80));
-        let _ = Command::new("osascript")
-            .arg("-e")
-            .arg("tell application \"System Events\" to keystroke \"c\" using command down")
-            .status();
-
-        let mut selected = String::new();
-        for _ in 0..25 {
-            thread::sleep(Duration::from_millis(10));
-            if let Ok(t) = cb.get_text() {
-                if t != sentinel {
-                    selected = t;
-                    break;
-                }
-            }
+    pub fn grab_selection_text() -> Result<String, String> {
+        // Snapshot every pasteboard item and representation before sending Cmd+C.
+        // No sentinel: a denied keystroke or absent selection leaves the clipboard alone.
+        let script = r#"
+ObjC.import('AppKit');
+function run() {
+    const pb = $.NSPasteboard.generalPasteboard;
+    const before = pb.changeCount;
+    const items = pb.pasteboardItems;
+    const saved = $.NSMutableArray.alloc.init;
+    for (let i = 0; i < items.count; i++) {
+        const item = items.objectAtIndex(i);
+        const copy = $.NSPasteboardItem.alloc.init;
+        const types = item.types;
+        for (let j = 0; j < types.count; j++) {
+            const type = types.objectAtIndex(j);
+            const data = item.dataForType(type);
+            if (!data || !copy.setDataForType(data, type)) throw Error("无法备份剪贴板");
         }
-
-        if !prev_text.is_empty() {
-            let _ = cb.set_text(&prev_text);
+        saved.addObject(copy);
+    }
+    if (pb.changeCount !== before) return "";
+    delay(0.06);
+    if (pb.changeCount !== before) return "";
+    Application("System Events").keystroke("c", {using: "command down"});
+    for (let i = 0; i < 50 && pb.changeCount === before; i++) delay(0.01);
+    const copied = pb.changeCount;
+    if (copied === before) return "";
+    const text = ObjC.unwrap(pb.stringForType($.NSPasteboardTypeString)) || "";
+    if (pb.changeCount === copied) {
+        pb.clearContents;
+        if (saved.count && !pb.writeObjects(saved)) throw Error("无法恢复剪贴板");
+    }
+    return text;
+}
+"#;
+        let out = Command::new("osascript").args(["-l", "JavaScript", "-e", script])
+            .output().map_err(|e| format!("无法运行划词工具：{e}"))?;
+        if !out.status.success() {
+            return Err(format!("划词失败，请检查辅助功能与自动化权限。{}", String::from_utf8_lossy(&out.stderr).trim()));
         }
-        selected
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_owned())
     }
 
     pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
@@ -1153,6 +1148,9 @@ mod imp {
             .status()
             .map_err(|e| format!("启动 screencapture 失败: {}", e))?;
         if !status.success() || !tmp_png.exists() {
+            if !unsafe { CGPreflightScreenCaptureAccess() } {
+                return Err("请在系统设置 → 隐私与安全性 → 屏幕录制中允许 PopTrans 后重试".into());
+            }
             return Ok(None);
         }
         let dyn_img =
@@ -1161,9 +1159,6 @@ mod imp {
         Ok(Some(dyn_img.to_rgb8()))
     }
 
-    pub fn get_cursor_pos() -> Option<(i32, i32)> {
-        None
-    }
 
     pub fn spawn_outside_click_watcher<F>(
         _raw_hwnd: isize,
@@ -1230,9 +1225,6 @@ mod imp {
     }
     pub fn capture_virtual_screen() -> Result<CapturedScreen, String> {
         Err("当前平台不支持截图".to_string())
-    }
-    pub fn get_cursor_pos() -> Option<(i32, i32)> {
-        None
     }
     pub fn spawn_outside_click_watcher<F>(
         _raw_hwnd: isize,

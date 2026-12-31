@@ -1,6 +1,6 @@
 {
   "name": "poptrans",
-  "version": "3.2.4",
+  "version": "3.2.5",
   "description": "PopTrans — Ultra-Fast Cross-Platform Desktop Translator & Native OCR (Rust + Tauri 2)",
   "scripts": {
     "dev:tauri": "cargo run --manifest-path src-tauri/Cargo.toml",

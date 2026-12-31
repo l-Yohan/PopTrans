@@ -13,7 +13,8 @@
       background: #000;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei UI", sans-serif;
     }
-    #bgImg {
+    #screen {
+      image-rendering: pixelated;
       position: fixed;
       inset: 0;
       width: 100vw;
@@ -24,7 +25,7 @@
     #dimMask {
       position: fixed;
       inset: 0;
-      background: rgba(10, 15, 28, 0.36);
+      background: rgba(10, 15, 28, 0.12);
       pointer-events: none;
     }
     #selBox {
@@ -34,6 +35,15 @@
       box-shadow: 0 0 0 9999px rgba(10, 15, 28, 0.42), 0 0 18px rgba(56, 189, 248, 0.45);
       background: transparent;
       pointer-events: none;
+    }
+    #lens {
+      position: fixed;
+      pointer-events: none;
+      z-index: 12;
+      border-radius: 9px;
+      outline: 2px solid #38bdf8;
+      box-shadow: 0 5px 24px #0006;
+      image-rendering: pixelated;
     }
     #sizeBadge {
       position: fixed;
@@ -53,7 +63,8 @@
   </style>
 </head>
 <body>
-  <img id="bgImg" alt="" />
+  <canvas id="screen"></canvas>
+  <canvas id="lens" hidden></canvas>
   <div id="dimMask"></div>
   <div id="selBox"></div>
   <div id="sizeBadge">拖动鼠标框选要 OCR 翻译的区域 · 按 Esc 或右键取消</div>
@@ -61,64 +72,94 @@
   <script>
     const { invoke } = window.__TAURI__.core;
     const { listen } = window.__TAURI__.event;
-    const bgImg = document.getElementById('bgImg');
+    const screenCanvas = document.getElementById('screen');
+    const lens = document.getElementById('lens');
     const dimMask = document.getElementById('dimMask');
     const selBox = document.getElementById('selBox');
     const sizeBadge = document.getElementById('sizeBadge');
 
     let startX = 0, startY = 0, dragging = false, currentSeq = 0;
+    let mouseX = 0, mouseY = 0, zoom = false, ready = false;
+    const instructions = '拖动框选 · 按住空格放大 3 倍 · Esc 或右键取消';
 
-    listen('snip:reset', () => {
-      dragging = false;
+    function reset() {
+      ready = dragging = zoom = false;
+      currentSeq = 0;
+      lens.hidden = true;
+      lens.width = lens.height = 0;
+      screenCanvas.width = screenCanvas.height = 0;
       selBox.style.display = 'none';
       dimMask.style.display = 'block';
-      bgImg.onload = null;
-      bgImg.onerror = null;
-      bgImg.removeAttribute('src');
-    });
+      sizeBadge.style.top = '18px';
+      sizeBadge.textContent = instructions;
+    }
 
-    listen('snip:init', (ev) => {
-      const data = ev.payload || {};
-      currentSeq = data.seq || 0;
-      const seq = currentSeq;
-      dragging = false;
-      selBox.style.display = 'none';
-      dimMask.style.display = 'block';
-      sizeBadge.textContent = '拖动鼠标框选要 OCR 翻译的区域 · 按 Esc 或右键取消';
-
-      const notifyReady = () => {
+    async function drawFrame({ payload: { seq, width, height } }) {
+      reset();
+      currentSeq = seq;
+      try {
+        const pixels = new Uint8ClampedArray(await invoke('snip_preview', { seq }));
         if (seq !== currentSeq) return;
-        requestAnimationFrame(() => {
-          if (seq === currentSeq) invoke('snip_ready', { seq }).catch(() => {});
-        });
-      };
-
-      bgImg.onload = () => {
-        if (typeof bgImg.decode === 'function') {
-          bgImg.decode().then(notifyReady, notifyReady);
-        } else {
-          notifyReady();
-        }
-      };
-      bgImg.onerror = notifyReady;
-      bgImg.src = data.imageUrl || '';
-      if (bgImg.complete && bgImg.naturalWidth > 0) {
-        if (typeof bgImg.decode === 'function') bgImg.decode().then(notifyReady, notifyReady);
-        else notifyReady();
+        if (pixels.length !== width * height * 4) throw Error('截图像素不完整');
+        screenCanvas.width = width;
+        screenCanvas.height = height;
+        const ctx = screenCanvas.getContext('2d', { alpha: false });
+        ctx.putImageData(new ImageData(pixels, width, height), 0, 0);
+        mouseX = innerWidth / 2;
+        mouseY = innerHeight / 2;
+        ready = true;
+        await invoke('snip_ready', { seq });
+      } catch (err) {
+        if (seq === currentSeq) reset();
+        console.error('截图预览失败', err);
       }
-    });
+    }
 
-    // Signal readiness once listeners are mounted
-    invoke('snip_ready', { seq: 0 }).catch(() => {});
+    // Native code waits for both listeners before sending the first frame.
+    Promise.all([listen('snip:reset', reset), listen('snip:init', drawFrame)])
+      .then(() => invoke('snip_ready', {seq: 0}));
+
+    const pixelX = x => Math.round(x * screenCanvas.width / innerWidth);
+    const pixelY = y => Math.round(y * screenCanvas.height / innerHeight);
+
+    function updateLens() {
+      lens.hidden = !zoom || !ready;
+      if (lens.hidden) return;
+      const w = 204, h = 108, pad = 22;
+      const width = Math.min(screenCanvas.width, Math.round(w * devicePixelRatio / 3));
+      const height = Math.min(screenCanvas.height, Math.round(h * devicePixelRatio / 3));
+      if (lens.width !== width * 3 || lens.height !== height * 3) {
+        lens.width = width * 3;
+        lens.height = height * 3;
+        lens.style.width = lens.width / devicePixelRatio + 'px';
+        lens.style.height = lens.height / devicePixelRatio + 'px';
+      }
+      const x = Math.max(0, Math.min(screenCanvas.width - width, pixelX(mouseX) - Math.floor(width / 2)));
+      const y = Math.max(0, Math.min(screenCanvas.height - height, pixelY(mouseY) - Math.floor(height / 2)));
+      const ctx = lens.getContext('2d', {alpha: false});
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(screenCanvas, x, y, width, height, 0, 0, lens.width, lens.height);
+      lens.style.left = (mouseX + pad + w < innerWidth ? mouseX + pad : mouseX - pad - w) + 'px';
+      lens.style.top = (mouseY + pad + h < innerHeight ? mouseY + pad : mouseY - pad - h) + 'px';
+    }
 
     function cancel() {
-      dragging = false;
-      invoke('snip_cancel').catch(() => {});
+      if (!currentSeq) return;
+      dragging = ready = false;
+      invoke('snip_cancel', {seq: currentSeq}).catch(() => {});
     }
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') cancel();
+      if (e.code === 'Space' && !e.repeat) {
+        e.preventDefault();
+        zoom = true;
+        updateLens();
+      }
     });
+    const hideLens = () => { zoom = false; lens.hidden = true; };
+    document.addEventListener('keyup', e => { if (e.code === 'Space') hideLens(); });
+    window.addEventListener('blur', hideLens);
 
     document.addEventListener('contextmenu', (e) => {
       e.preventDefault();
@@ -126,7 +167,7 @@
     });
 
     document.addEventListener('mousedown', (e) => {
-      if (e.button !== 0) return;
+      if (!ready || e.button !== 0) return;
       dragging = true;
       startX = e.clientX;
       startY = e.clientY;
@@ -139,6 +180,12 @@
     });
 
     document.addEventListener('mousemove', (e) => {
+      if (!ready) return;
+      mouseX = e.clientX;
+      mouseY = e.clientY;
+      if (zoom) updateLens();
+      // Move the tip out of the way when selecting text at the top of the screen.
+      sizeBadge.style.top = mouseY < 72 ? 'calc(100vh - 54px)' : '18px';
       if (!dragging) return;
       const x = Math.min(startX, e.clientX);
       const y = Math.min(startY, e.clientY);
@@ -148,7 +195,7 @@
       selBox.style.top = `${y}px`;
       selBox.style.width = `${w}px`;
       selBox.style.height = `${h}px`;
-      sizeBadge.textContent = `${w} × ${h} px · 松开立即识别翻译`;
+      sizeBadge.textContent = `${pixelX(x + w) - pixelX(x)} × ${pixelY(y + h) - pixelY(y)} px · 松开立即识别翻译`;
     });
 
     document.addEventListener('mouseup', (e) => {
@@ -162,13 +209,13 @@
         cancel();
         return;
       }
-      const scaleX = (bgImg.naturalWidth || window.innerWidth) / window.innerWidth;
-      const scaleY = (bgImg.naturalHeight || window.innerHeight) / window.innerHeight;
+      ready = false;
       invoke('snip_complete', {
-        x: Math.round(x * scaleX),
-        y: Math.round(y * scaleY),
-        w: Math.max(1, Math.round(w * scaleX)),
-        h: Math.max(1, Math.round(h * scaleY))
+        seq: currentSeq,
+        x: pixelX(x),
+        y: pixelY(y),
+        w: Math.max(1, pixelX(x + w) - pixelX(x)),
+        h: Math.max(1, pixelY(y + h) - pixelY(y))
       }).catch(() => {});
     });
   </script>

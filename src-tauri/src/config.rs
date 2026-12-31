@@ -24,6 +24,8 @@ pub fn default_config() -> Value {
             "proxyUrl": "",
             "themeStyle": "liquid-glass",
             "windowSize": "compact",
+            "layout": "vertical",
+            "wakePosition": "auto",
             "fontSize": 14,
             "fontWeight": 400,
             "lineHeight": 1.6,
@@ -187,6 +189,19 @@ pub struct ConfigStore {
     lock: Mutex<()>,
 }
 
+fn write_json(path: &Path, value: &Value) -> Result<(), String> {
+    let save = || -> std::io::Result<()> {
+        let dir = path.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(dir)?;
+        let mut file = tempfile::NamedTempFile::new_in(dir)?;
+        serde_json::to_writer_pretty(&mut file, value)?;
+        file.as_file().sync_all()?;
+        file.persist(path).map_err(|e| e.error)?;
+        Ok(())
+    };
+    save().map_err(|e| format!("无法保存 {}：{}", path.display(), e))
+}
+
 impl ConfigStore {
     pub fn new(data_dir: PathBuf) -> Self {
         let _ = fs::create_dir_all(&data_dir);
@@ -208,10 +223,7 @@ impl ConfigStore {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let defaults = default_config();
         if !self.config_path.exists() {
-            let _ = fs::write(
-                &self.config_path,
-                serde_json::to_string_pretty(&defaults).unwrap_or_else(|_| "{}".to_string()),
-            );
+            let _ = write_json(&self.config_path, &defaults);
             return defaults;
         }
         match fs::read_to_string(&self.config_path)
@@ -223,21 +235,24 @@ impl ConfigStore {
         }
     }
 
-    pub fn save_config(&self, patch: &Value) -> Value {
+    pub fn save_config(&self, patch: &Value) -> Result<Value, String> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let defaults = default_config();
-        let current = fs::read_to_string(&self.config_path)
-            .ok()
-            .and_then(|s| serde_json::from_str::<Value>(&s).ok())
-            .map(|raw| deep_merge(&defaults, &raw))
-            .unwrap_or(defaults);
+        let current = match fs::read(&self.config_path) {
+            Ok(bytes) => match serde_json::from_slice::<Value>(&bytes) {
+                Ok(raw) if raw.is_object() => deep_merge(&defaults, &raw),
+                _ => {
+                    let backup = self.config_path.with_extension(format!("json.{}.bak", Utc::now().timestamp_micros()));
+                    fs::copy(&self.config_path, &backup).map_err(|e| format!("无法备份损坏的配置：{e}"))?;
+                    defaults
+                }
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => defaults,
+            Err(e) => return Err(format!("无法读取 {}：{e}", self.config_path.display())),
+        };
         let next = deep_merge(&current, patch);
-        let _ = fs::create_dir_all(&self.data_dir);
-        let _ = fs::write(
-            &self.config_path,
-            serde_json::to_string_pretty(&next).unwrap_or_else(|_| "{}".to_string()),
-        );
-        next
+        write_json(&self.config_path, &next)?;
+        Ok(next)
     }
 
     pub fn load_history(&self) -> Value {
@@ -258,7 +273,7 @@ impl ConfigStore {
         }
     }
 
-    pub fn add_history(&self, src: &str, dst: &str, from: &str, to: &str) -> Value {
+    pub fn add_history(&self, src: &str, dst: &str, from: &str, to: &str) -> Result<Value, String> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
         let safe_src: String = src.chars().take(400).collect();
         let safe_dst: String = dst.chars().take(400).collect();
@@ -280,19 +295,15 @@ impl ConfigStore {
         list.truncate(50);
 
         let val = Value::Array(list);
-        let _ = fs::create_dir_all(&self.data_dir);
-        let _ = fs::write(
-            &self.history_path,
-            serde_json::to_string_pretty(&val).unwrap_or_else(|_| "[]".to_string()),
-        );
-        val
+        write_json(&self.history_path, &val)?;
+        Ok(val)
     }
 
-    pub fn clear_history(&self) -> Value {
+    pub fn clear_history(&self) -> Result<Value, String> {
         let _g = self.lock.lock().unwrap_or_else(|e| e.into_inner());
-        let _ = fs::create_dir_all(&self.data_dir);
-        let _ = fs::write(&self.history_path, "[]");
-        Value::Array(vec![])
+        let empty = json!([]);
+        write_json(&self.history_path, &empty)?;
+        Ok(empty)
     }
 }
 
@@ -353,6 +364,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn vertical_layout_is_default_and_explicit_layout_is_preserved() {
+        let defaults = default_config();
+        assert_eq!(defaults["general"]["layout"], "vertical");
+        let legacy = json!({"general": {"windowSize": "wide"}});
+        assert_eq!(deep_merge(&defaults, &legacy)["general"]["layout"], "vertical");
+        let side = json!({"general": {"layout": "horizontal"}});
+        assert_eq!(deep_merge(&defaults, &side)["general"]["layout"], "horizontal");
+    }
+
+    #[test]
     fn deep_merge_preserves_nested_unknown_keys() {
         let base = json!({
             "general": { "themeStyle": "liquid-glass", "windowSize": "compact" },
@@ -369,4 +390,17 @@ mod tests {
         assert_eq!(merged["plugins"]["ai_llm"]["enabled"], true);
         assert_eq!(merged["plugins"]["ai_llm"]["apiKey"], "old");
     }
+}
+
+#[test]
+fn config_write_failures_and_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(dir.path().to_owned());
+    fs::write(&store.config_path, b"invalid").unwrap();
+    store.save_config(&json!({"general":{"layout":"horizontal"}})).unwrap();
+    assert_eq!(store.load_config()["general"]["layout"], "horizontal");
+    assert!(fs::read_dir(dir.path()).unwrap().flatten().any(|e| fs::read(e.path()).unwrap()==b"invalid"));
+    let blocked = ConfigStore::new(store.config_path.clone());
+    assert!(blocked.save_config(&json!({})).is_err());
+    assert!(blocked.clear_history().is_err());
 }

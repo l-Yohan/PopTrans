@@ -69,16 +69,16 @@ impl RapidOcrManager {
 
     pub fn warmup(&self) {
         if self.is_available() {
-            let _ = self.ensure_started();
+            let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+            let _ = self.ensure_started(&mut guard);
         }
     }
 
-    fn ensure_started(&self) -> Result<(), String> {
+    fn ensure_started(&self, guard: &mut Option<DaemonInner>) -> Result<(), String> {
         let (dir, exe) = self
             .resolve_dir()
             .ok_or_else(|| "RapidOCR 未安装".to_string())?;
 
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(d) = guard.as_mut() {
             if d.dir == dir && matches!(d.child.try_wait(), Ok(None)) {
                 return Ok(());
@@ -146,7 +146,7 @@ impl RapidOcrManager {
             })
             .ok();
 
-        let deadline = Instant::now() + Duration::from_secs(10);
+        let deadline = Instant::now() + Duration::from_secs(4);
         let mut ready = false;
         while Instant::now() < deadline {
             let rem = deadline.saturating_duration_since(Instant::now());
@@ -181,8 +181,19 @@ impl RapidOcrManager {
     }
 
     pub fn recognize_file(&self, image_path: &Path, timeout_ms: u64) -> Result<String, String> {
-        self.ensure_started()?;
-        let mut guard = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        let start = Instant::now();
+        let deadline = start + Duration::from_millis(timeout_ms);
+        let mut guard = loop {
+            match self.inner.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::Poisoned(e)) => break e.into_inner(),
+                Err(_) if start.elapsed() >= Duration::from_millis(350) => {
+                    return Err("RapidOCR 正忙，改用系统识别".into());
+                }
+                Err(_) => std::thread::sleep(Duration::from_millis(10)),
+            }
+        };
+        self.ensure_started(&mut guard)?;
         let daemon = guard
             .as_mut()
             .ok_or_else(|| "RapidOCR 引擎未就绪".to_string())?;
@@ -201,7 +212,6 @@ impl RapidOcrManager {
             return Err(format!("写入 RapidOCR 失败: {}", e));
         }
 
-        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
         while Instant::now() < deadline {
             let rem = deadline.saturating_duration_since(Instant::now());
             match daemon.rx.recv_timeout(rem) {

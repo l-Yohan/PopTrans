@@ -111,6 +111,35 @@ fn normalize_for_ocr_light_bg(src: &RgbImage) -> RgbImage {
     out
 }
 
+fn scaled_size(w: u32, h: u32, scale: f64, max_side: u32) -> (u32, u32) {
+    let ratio = scale.min(max_side as f64 / w.max(h).max(1) as f64);
+    let fit = |n: u32| ((n as f64 * ratio).round() as u32).max(1);
+    (fit(w), fit(h))
+}
+
+// Trim only uniform margins of oversized crops. Keep context around every foreground pixel.
+fn trim_large_crop(img: &RgbImage) -> Option<RgbImage> {
+    let (w,h) = img.dimensions();
+    if w.max(h) <= 1280 { return None; }
+    let bg = *img.get_pixel(0,0);
+    let mut bounds = (w,h,0,0);
+    for (x,y,p) in img.enumerate_pixels() {
+        if *p != bg {
+            bounds.0 = bounds.0.min(x);
+            bounds.1 = bounds.1.min(y);
+            bounds.2 = bounds.2.max(x+1);
+            bounds.3 = bounds.3.max(y+1);
+        }
+    }
+    if bounds.0 == w { return None; }
+    let x = bounds.0.saturating_sub(16);
+    let y = bounds.1.saturating_sub(16);
+    let cw = (bounds.2+16).min(w)-x;
+    let ch = (bounds.3+16).min(h)-y;
+    if cw.max(ch) as f64 > 0.9 * w.max(h) as f64 { return None; }
+    Some(image::imageops::crop_imm(img,x,y,cw,ch).to_image())
+}
+
 pub fn prepare_image_for_winrt_ocr(src: &RgbImage) -> RgbImage {
     let sw = src.width();
     let sh = src.height();
@@ -124,8 +153,7 @@ pub fn prepare_image_for_winrt_ocr(src: &RgbImage) -> RgbImage {
         1.5
     };
 
-    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 2600);
-    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 2600);
+    let (nw, nh) = scaled_size(sw, sh, scale, 2600);
     let pad = 32u32;
 
     let normalized = normalize_for_ocr_light_bg(src);
@@ -150,8 +178,7 @@ fn prepare_image_color_fallback(src: &RgbImage) -> RgbImage {
     } else {
         1.2
     };
-    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 2400);
-    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 2400);
+    let (nw, nh) = scaled_size(sw, sh, scale, 2400);
     let pad = 24u32;
     let bg = estimate_border_color(src);
     let resized = if nw == sw && nh == sh {
@@ -175,8 +202,7 @@ pub fn prepare_image_for_rapid_ocr(src: &RgbImage) -> RgbImage {
         1.0
     };
 
-    let nw = ((sw as f64 * scale).round() as u32).clamp(1, 1920);
-    let nh = ((sh as f64 * scale).round() as u32).clamp(1, 1920);
+    let (nw, nh) = scaled_size(sw, sh, scale, 1920);
     let pad = 16u32;
     let bg = estimate_border_color(src);
 
@@ -556,18 +582,24 @@ pub fn run_local_ocr_best(
     rapid_ocr: &RapidOcrManager,
     temp_dir: &Path,
 ) -> Result<(String, String), String> {
+    if img.width() == 0 || img.height() == 0 {
+        return Err("图片尺寸为空".into());
+    }
+    if img.pixels().all(|p| p == img.get_pixel(0,0)) {
+        return Ok(("本地 OCR".into(), String::new()));
+    }
+    let trimmed = trim_large_crop(img);
+    let img = trimmed.as_ref().unwrap_or(img);
     if rapid_ocr.is_available() {
         let prep = prepare_image_for_rapid_ocr(img);
-        let tmp_file = temp_dir.join(format!(
-            "ocr_{}_{}.bmp",
-            chrono::Utc::now().timestamp_millis(),
-            std::process::id()
-        ));
-        if prep.save(&tmp_file).is_ok() {
-            let res = rapid_ocr.recognize_file(&tmp_file, 12000);
-            let _ = std::fs::remove_file(&tmp_file);
-            if let Ok(text) = res {
-                return Ok(("PP-OCRv4 高精度离线 OCR".to_string(), text));
+        if let Ok(file) = tempfile::Builder::new().prefix("ocr_").suffix(".bmp").tempfile_in(temp_dir) {
+            let path = file.into_temp_path();
+            if prep.save(&path).is_ok() {
+                if let Ok(text) = rapid_ocr.recognize_file(&path, 5500) {
+                    if !text.trim().is_empty() {
+                        return Ok(("PP-OCRv4 高精度离线 OCR".to_string(), text));
+                    }
+                }
             }
         }
     }
@@ -707,6 +739,18 @@ mod tests {
         let r_out = prepare_image_for_rapid_ocr(&small);
         assert_eq!(r_out.width(), 200 * 2 + 16 * 2);
         assert_eq!(r_out.height(), 50 * 2 + 16 * 2);
+    }
+
+    #[test]
+    fn huge_crops_preserve_aspect_ratio_and_foreground() {
+        assert_eq!(scaled_size(3200, 80, 2., 1920), (1920,48));
+        assert_eq!(scaled_size(80, 3200, 2., 2400), (60,2400));
+        let mut image = RgbImage::from_pixel(3200,80,Rgb([255;3]));
+        image.put_pixel(6,5,Rgb([0;3]));
+        image.put_pixel(310,32,Rgb([1;3]));
+        let trimmed = trim_large_crop(&image).unwrap();
+        assert_eq!(trimmed.dimensions(),(327,49));
+        assert_eq!(trimmed.get_pixel(310,32), &Rgb([1;3]));
     }
 
     #[test]

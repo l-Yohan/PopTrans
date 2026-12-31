@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "poptrans"
-version = "3.2.4"
+version = "3.2.5"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -2796,6 +2796,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-opener",
  "tauri-plugin-single-instance",
+ "tempfile",
  "tokio",
  "url",
  "windows",

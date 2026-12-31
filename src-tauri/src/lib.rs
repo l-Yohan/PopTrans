@@ -1,6 +1,7 @@
 mod config;
 mod hotkey;
 mod ocr;
+mod placement;
 mod platform;
 mod rapid_ocr;
 mod translators;
@@ -11,7 +12,9 @@ use config::{
     get_proxy_url, get_shortcuts, resolve_custom_plugins_dir, resolve_data_dir, ConfigStore,
 };
 use hotkey::{HotkeyAction, HotkeyManager};
-use image::{ImageBuffer, Rgb, RgbImage};
+use futures_util::{future::{AbortHandle, Abortable}, stream::{FuturesUnordered, StreamExt}};
+use image::{RgbaImage, RgbImage};
+use placement::WakePosition;
 use platform::{AutoStartStatus, CapturedScreen};
 use rapid_ocr::RapidOcrManager;
 use serde_json::{json, Value};
@@ -23,18 +26,49 @@ use tauri::image::Image as TauriImage;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 #[cfg(target_os = "windows")]
-use tauri::PhysicalSize;
-use tauri::{AppHandle, Emitter, LogicalSize, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{PhysicalPosition, PhysicalSize};
+use tauri::{AppHandle, Emitter, LogicalSize, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 use tauri_plugin_opener::OpenerExt;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
-fn window_size_for_key(key: &str) -> (f64, f64) {
-    match key {
-        "standard" => (468.0, 632.0),
-        "wide" => (640.0, 660.0),
+fn horizontal(cfg: &Value) -> bool {
+    cfg.pointer("/general/layout").and_then(Value::as_str) == Some("horizontal")
+}
+
+fn window_geometry(cfg: &Value) -> (f64, f64, f64) {
+    let side = horizontal(cfg);
+    let g = &cfg["general"];
+    let (size, width, height, min) = if side {
+        ("horizontalWindowSize", "horizontalWidth", "horizontalHeight", 680.0)
+    } else {
+        ("windowSize", "customWindowWidth", "customWindowHeight", 376.0)
+    };
+    let (w, h) = match (side, g[size].as_str()) {
+        (true, Some("wide")) => (1100.0, 660.0),
+        (true, Some("standard")) => (940.0, 610.0),
+        (true, _) => (820.0, 540.0),
+        (_, Some("standard")) => (468.0, 632.0),
+        (_, Some("wide")) => (640.0, 660.0),
         _ => (416.0, 572.0),
+    };
+    match (g[width].as_f64(), g[height].as_f64()) {
+        (Some(x), Some(y)) if x >= min && y >= 420.0 => (x.min(1800.0), y.min(1100.0), min),
+        _ => (w, h, min),
     }
+}
+
+#[test]
+fn switching_layout_preserves_separate_window_sizes() {
+    let mut cfg = json!({"general":{"customWindowWidth":467,"customWindowHeight":737}});
+    assert_eq!(window_geometry(&cfg), (467.,737.,376.));
+    cfg["general"]["layout"] = json!("horizontal");
+    assert_eq!(window_geometry(&cfg), (820.,540.,680.));
+    cfg["general"]["horizontalWidth"] = json!(900);
+    cfg["general"]["horizontalHeight"] = json!(600);
+    assert_eq!(window_geometry(&cfg), (900.,600.,680.));
+    cfg["general"]["layout"] = json!("vertical");
+    assert_eq!(window_geometry(&cfg), (467.,737.,376.));
 }
 
 #[derive(Clone)]
@@ -49,6 +83,7 @@ struct AppRuntime {
     rapid_ocr: Arc<RapidOcrManager>,
     hotkeys: Arc<HotkeyManager>,
     custom_plugin_dir: std::path::PathBuf,
+    wake_position: Mutex<WakePosition>,
     is_pinned: AtomicBool,
     is_modal_open: AtomicBool,
     is_quitting: AtomicBool,
@@ -61,6 +96,7 @@ struct AppRuntime {
     snip_visible: AtomicBool,
     snip_loaded: AtomicBool,
     active_translate_req_id: AtomicU64,
+    translation: Mutex<Option<AbortHandle>>,
     active_ocr_seq: AtomicU64,
     reveal_seq: AtomicU64,
     snip_seq: AtomicU64,
@@ -167,7 +203,17 @@ fn spawn_translation_job(
     active_plugins: Vec<Value>,
     emit_start: bool,
 ) {
-    tauri::async_runtime::spawn(async move {
+    let (handle, registration) = AbortHandle::new_pair();
+    {
+        let mut task = rt.translation.lock().unwrap_or_else(|e| e.into_inner());
+        if rt.active_translate_req_id.load(Ordering::SeqCst) != req_id {
+            return;
+        }
+        if let Some(previous) = task.replace(handle) {
+            previous.abort();
+        }
+    }
+    tauri::async_runtime::spawn(Abortable::new(async move {
         let emit_ev = |ev_type: &str, data: Value| {
             if rt.active_translate_req_id.load(Ordering::SeqCst) != req_id {
                 return;
@@ -208,7 +254,7 @@ fn spawn_translation_job(
             .unwrap_or("custom")
             .to_string();
 
-        let mut handles = Vec::new();
+        let mut handles = FuturesUnordered::new();
         for p in &active_plugins {
             let pid = p
                 .get("id")
@@ -227,7 +273,7 @@ fn spawn_translation_job(
             let tone_c = tone.clone();
             let proxy_c = proxy_url.clone();
 
-            handles.push(tokio::spawn(async move {
+            handles.push(async move {
                 let app_chunk = app_c.clone();
                 let rt_chunk = rt_c.clone();
                 let pid_chunk = pid.clone();
@@ -307,13 +353,13 @@ fn spawn_translation_job(
                         (pid, None)
                     }
                 }
-            }));
+            });
         }
 
         let mut results_by_id: HashMap<String, String> = HashMap::new();
         let mut fastest = String::new();
-        for h in handles {
-            if let Ok((pid, Some(txt))) = h.await {
+        while let Some((pid, result)) = handles.next().await {
+            if let Some(txt) = result {
                 if fastest.is_empty() {
                     fastest = txt.clone();
                 }
@@ -341,7 +387,10 @@ fn spawn_translation_job(
         };
 
         let history = if !best.is_empty() {
-            rt.store.add_history(&text, &best, &from, &to)
+            rt.store.add_history(&text, &best, &from, &to).unwrap_or_else(|message| {
+                let _ = app.emit("app:quick-action", json!({"type":"toast", "message":message}));
+                Value::Null
+            })
         } else {
             Value::Null
         };
@@ -353,7 +402,7 @@ fn spawn_translation_job(
                 "history": history
             }),
         );
-    });
+    }, registration));
 }
 
 fn finish_reveal(app: &AppHandle, rt: &Arc<AppRuntime>, token: u64) {
@@ -411,43 +460,6 @@ fn finish_reveal(app: &AppHandle, rt: &Arc<AppRuntime>, token: u64) {
     });
 }
 
-fn position_window_near_cursor(win: &tauri::WebviewWindow) {
-    let Some((cx, cy)) = platform::get_cursor_pos() else {
-        let _ = win.center();
-        return;
-    };
-    let Ok(win_sz) = win.outer_size() else {
-        return;
-    };
-    let w = win_sz.width as i32;
-    let h = win_sz.height as i32;
-
-    let monitor = win
-        .available_monitors()
-        .ok()
-        .and_then(|list| {
-            list.into_iter().find(|m| {
-                let p = m.position();
-                let s = m.size();
-                cx >= p.x && cx < p.x + s.width as i32 && cy >= p.y && cy < p.y + s.height as i32
-            })
-        })
-        .or_else(|| win.primary_monitor().ok().flatten());
-
-    if let Some(m) = monitor {
-        let wa = m.work_area();
-        let mut x = cx + 14;
-        let mut y = cy + 18;
-        if x + w > wa.position.x + wa.size.width as i32 {
-            x = (cx - w - 14).max(wa.position.x + 8);
-        }
-        if y + h > wa.position.y + wa.size.height as i32 {
-            y = (wa.position.y + wa.size.height as i32 - h - 10).max(wa.position.y + 8);
-        }
-        let _ = win.set_position(PhysicalPosition::new(x, y));
-    }
-}
-
 fn show_main_window(
     app: &AppHandle,
     rt: &Arc<AppRuntime>,
@@ -490,10 +502,9 @@ fn show_main_window_ex(
     let already_visible = win.is_visible().unwrap_or(false);
     rt.pending_focus_input.store(focus_input, Ordering::SeqCst);
 
-    if near_cursor {
-        position_window_near_cursor(&win);
-    } else if !already_visible {
-        let _ = win.center();
+    let position = *rt.wake_position.lock().unwrap_or_else(|e| e.into_inner());
+    if near_cursor || !already_visible || position != WakePosition::Auto {
+        position.place(&win, near_cursor);
     }
 
     let mut direct_job = None;
@@ -513,7 +524,7 @@ fn show_main_window_ex(
         direct_job = Some(job);
         pl
     } else if ocr_loading {
-        json!({ "type": "ocr-loading", "revealToken": if already_visible { 0 } else { token } })
+        json!({ "type": "ocr-loading", "ocrSeq": rt.active_ocr_seq.load(Ordering::SeqCst), "revealToken": if already_visible { 0 } else { token } })
     } else if clear_first {
         json!({ "type": "clear-reset", "revealToken": if already_visible { 0 } else { token } })
     } else {
@@ -651,6 +662,8 @@ fn ensure_snip_window(app: &AppHandle, rt: &Arc<AppRuntime>) -> Option<tauri::We
         let rt_c = rt.clone();
         win.on_window_event(move |ev| {
             if let WindowEvent::Destroyed = ev {
+                rt_c.snip_seq.fetch_add(1, Ordering::SeqCst);
+                *rt_c.cached_screen.lock().unwrap_or_else(|e| e.into_inner()) = None;
                 rt_c.snip_loaded.store(false, Ordering::SeqCst);
                 rt_c.snip_visible.store(false, Ordering::SeqCst);
             }
@@ -685,7 +698,18 @@ fn trigger_selection_translate(app: AppHandle, rt: Arc<AppRuntime>) {
     rt.active_ocr_seq.fetch_add(1, Ordering::SeqCst);
 
     std::thread::spawn(move || {
-        let mut text = platform::grab_selection_text().trim().to_string();
+        #[cfg(target_os = "macos")]
+        let mut text = match platform::grab_selection_text() {
+            Ok(text) => text,
+            Err(message) => {
+                show_main_window(&app, &rt, true, true, false, None, false);
+                let _ = app.emit("app:quick-action", json!({"type":"toast","message":message}));
+                rt.is_hotkey_busy.store(false, Ordering::SeqCst);
+                return;
+            }
+        };
+        #[cfg(not(target_os = "macos"))]
+        let mut text: String = platform::grab_selection_text().trim().to_string();
         if text.chars().count() > 5000 {
             text = text.chars().take(5000).collect();
             let _ = app.emit(
@@ -707,10 +731,11 @@ fn trigger_selection_translate(app: AppHandle, rt: Arc<AppRuntime>) {
 }
 
 fn trigger_snip_ocr(app: AppHandle, rt: Arc<AppRuntime>) {
-    if rt.is_hotkey_busy.swap(true, Ordering::SeqCst) {
+    if rt.snip_visible.load(Ordering::SeqCst) || rt.is_hotkey_busy.swap(true, Ordering::SeqCst) {
         return;
     }
 
+    rt.active_ocr_seq.fetch_add(1, Ordering::SeqCst);
     std::thread::spawn(move || {
         #[cfg(target_os = "macos")]
         {
@@ -725,74 +750,7 @@ fn trigger_snip_ocr(app: AppHandle, rt: Arc<AppRuntime>) {
                 chrono::Utc::now().timestamp_millis()
             ));
             match platform::capture_interactive_snip_macos(&tmp) {
-                Ok(Some(cropped)) => {
-                    let cfg = rt.store.load_config();
-                    let mode = get_ocr_mode(&cfg);
-                    if mode == "ai" {
-                        if let Ok(data_url) = ocr::rgb_to_data_url(&cropped) {
-                            show_main_window(&app, &rt, true, false, false, None, false);
-                            let _ = app.emit(
-                                "app:quick-action",
-                                json!({ "type": "ocr-image", "dataUrl": data_url }),
-                            );
-                        }
-                    } else {
-                        show_main_window(&app, &rt, true, false, false, None, true);
-                        let ocr_seq = rt.active_ocr_seq.fetch_add(1, Ordering::SeqCst) + 1;
-                        let temp_dir = rt.store.temp_dir();
-                        match ocr::run_local_ocr_best(&cropped, &rt.rapid_ocr, &temp_dir) {
-                            Ok((_, text)) => {
-                                if rt.active_ocr_seq.load(Ordering::SeqCst) == ocr_seq {
-                                    let t = text.trim().to_string();
-                                    if !t.is_empty() {
-                                        let job = prepare_direct_translation(&rt, &t);
-                                        let meta: Vec<Value> = job
-                                            .6
-                                            .iter()
-                                            .map(translators::plugin_meta_lite)
-                                            .collect();
-                                        let _ = app.emit(
-                                            "app:quick-action",
-                                            json!({
-                                                "type": "translate-direct",
-                                                "text": job.1,
-                                                "reqId": job.0,
-                                                "plugins": meta,
-                                                "from": job.2,
-                                                "to": job.3,
-                                                "tone": job.4,
-                                                "revealToken": 0
-                                            }),
-                                        );
-                                        spawn_translation_job(
-                                            app.clone(),
-                                            rt.clone(),
-                                            job.0,
-                                            job.1,
-                                            job.2,
-                                            job.3,
-                                            job.4,
-                                            job.5,
-                                            job.6,
-                                            false,
-                                        );
-                                    } else {
-                                        let _ = app.emit(
-                                            "app:quick-action",
-                                            json!({ "type": "ocr-empty", "message": "未检测到文字" }),
-                                        );
-                                    }
-                                }
-                            }
-                            Err(e) => {
-                                let _ = app.emit(
-                                    "app:quick-action",
-                                    json!({ "type": "ocr-empty", "message": e }),
-                                );
-                            }
-                        }
-                    }
-                }
+                Ok(Some(cropped)) => start_cropped_ocr(&app, &rt, cropped),
                 Ok(None) => {}
                 Err(e) => {
                     show_main_window(&app, &rt, false, true, true, None, false);
@@ -839,55 +797,64 @@ fn trigger_snip_ocr(app: AppHandle, rt: Arc<AppRuntime>) {
             let y = captured.y;
             let w = captured.width as u32;
             let h = captured.height as u32;
-            let data_url = {
-                use base64::Engine;
-                format!(
-                    "data:image/jpeg;base64,{}",
-                    base64::engine::general_purpose::STANDARD.encode(&captured.jpeg_bytes)
-                )
-            };
-            *rt.cached_screen.lock().unwrap_or_else(|e| e.into_inner()) = Some(captured);
-
-            let Some(snip_win) = ensure_snip_window(&app, &rt) else {
-                rt.is_hotkey_busy.store(false, Ordering::SeqCst);
-                return;
-            };
-
-            // Give newly created snip webview a moment to finish loading
-            for _ in 0..30 {
-                if rt.snip_loaded.load(Ordering::SeqCst) {
-                    break;
-                }
-                std::thread::sleep(Duration::from_millis(25));
-            }
-
             let seq = rt.snip_seq.fetch_add(1, Ordering::SeqCst) + 1;
-            rt.snip_visible.store(true, Ordering::SeqCst);
-            let _ = snip_win.set_position(PhysicalPosition::new(x, y));
-            let _ = snip_win.set_size(PhysicalSize::new(w, h));
-            let _ = snip_win.emit("snip:init", json!({ "imageUrl": data_url, "seq": seq }));
-            let _ = snip_win.show();
-            let _ = snip_win.set_always_on_top(true);
-            let _ = snip_win.set_focus();
+            let prepare = || -> Result<(), String> {
+                let win = ensure_snip_window(&app, &rt).ok_or("无法打开截图窗口")?;
+                for _ in 0..100 {
+                    if rt.snip_loaded.load(Ordering::SeqCst) { break; }
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                if !rt.snip_loaded.load(Ordering::SeqCst) {
+                    return Err("截图窗口加载超时".into());
+                }
+                win.set_position(PhysicalPosition::new(x, y)).map_err(|e| e.to_string())?;
+                win.set_size(PhysicalSize::new(w, h)).map_err(|e| e.to_string())?;
+                *rt.cached_screen.lock().unwrap_or_else(|e| e.into_inner()) = Some(captured);
+                win.emit("snip:init", json!({ "seq": seq, "width": w, "height": h }))
+                    .map_err(|e| e.to_string())?;
+                // A hidden webview can draw pixels but cannot rely on animation frames.
+                // Don't show the overlay until the matching full-resolution frame is ready.
+                for _ in 0..300 {
+                    if rt.snip_seq.load(Ordering::SeqCst) != seq { return Ok(()); }
+                    if rt.snip_visible.load(Ordering::SeqCst) {
+                        win.show().map_err(|e| e.to_string())?;
+                        let _ = win.set_always_on_top(true);
+                        let _ = win.set_focus();
+                        return Ok(());
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                Err("截图预览加载超时，请重试".into())
+            };
+            if let Err(message) = prepare() {
+                hide_snip_window(&app, &rt);
+                *rt.cached_screen.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                show_main_window(&app, &rt, false, false, false, None, false);
+                let _ = app.emit("app:quick-action", json!({"type":"toast","message":message}));
+            }
             rt.is_hotkey_busy.store(false, Ordering::SeqCst);
         }
     });
 }
 
-fn crop_rgb(src: &RgbImage, x: i64, y: i64, w: i64, h: i64) -> RgbImage {
-    let sw = src.width() as i64;
-    let sh = src.height() as i64;
-    let cx = x.clamp(0, (sw - 1).max(0));
-    let cy = y.clamp(0, (sh - 1).max(0));
-    let cw = w.clamp(1, (sw - cx).max(1));
-    let ch = h.clamp(1, (sh - cy).max(1));
-    let mut out = ImageBuffer::<Rgb<u8>, Vec<u8>>::new(cw as u32, ch as u32);
-    for dy in 0..ch {
-        for dx in 0..cw {
-            out.put_pixel(dx as u32, dy as u32, *src.get_pixel((cx + dx) as u32, (cy + dy) as u32));
-        }
-    }
-    out
+fn crop_rgb(src: &RgbaImage, x: i64, y: i64, w: i64, h: i64) -> RgbImage {
+    let cx = x.clamp(0, src.width() as i64 - 1);
+    let cy = y.clamp(0, src.height() as i64 - 1);
+    let cw = w.clamp(1, src.width() as i64 - cx);
+    let ch = h.clamp(1, src.height() as i64 - cy);
+    RgbImage::from_fn(cw as u32, ch as u32, |dx, dy| {
+        let [r, g, b, _] = src.get_pixel(cx as u32 + dx, cy as u32 + dy).0;
+        image::Rgb([r, g, b])
+    })
+}
+
+#[test]
+fn ocr_crop_matches_preview_at_4k_right_edge() {
+    let mut screen = RgbaImage::new(3840, 8);
+    screen.put_pixel(3839, 6, image::Rgba([7, 82, 255, 255]));
+    let crop = crop_rgb(&screen, 3834, 4, 10, 8);
+    assert_eq!(crop.dimensions(), (6, 4));
+    assert_eq!(crop.get_pixel(5, 2).0, [7, 82, 255]);
 }
 
 fn rebuild_tray_menu(app: &AppHandle, rt: &Arc<AppRuntime>) {
@@ -1077,8 +1044,9 @@ fn apply_autostart_setting(app: &AppHandle, rt: &Arc<AppRuntime>, enable: bool) 
     match res {
         Ok(st) => {
             *rt.autostart.lock().unwrap_or_else(|e| e.into_inner()) = st.clone();
-            rt.store
-                .save_config(&json!({ "general": { "autoStart": st.enabled } }));
+            if let Err(error) = rt.store.save_config(&json!({ "general": { "autoStart": st.enabled } })) {
+                return json!({"ok":false, "error":error});
+            }
             rebuild_tray_menu(app, rt);
             let _ = app.emit(
                 "app:quick-action",
@@ -1179,32 +1147,33 @@ fn is_resize_save_suppressed(rt: &AppRuntime) -> bool {
 #[tauri::command]
 fn config_save(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, patch: Value) -> Value {
     let mut final_patch = patch.clone();
-    let explicit_preset = patch.pointer("/general/windowSize").and_then(|v| v.as_str());
-    let custom_w_is_set = patch
-        .pointer("/general/customWindowWidth")
-        .map(|v| v.is_number())
-        .unwrap_or(false);
-    if explicit_preset.is_some() && !custom_w_is_set {
-        if let Some(gen_obj) = final_patch
-            .get_mut("general")
-            .and_then(|g| g.as_object_mut())
-        {
-            gen_obj.insert("customWindowWidth".to_string(), Value::Null);
-            gen_obj.insert("customWindowHeight".to_string(), Value::Null);
+    let resize = ["layout","windowSize","horizontalWindowSize"].iter().any(|key| patch["general"].get(*key).is_some());
+    if let Some(g) = final_patch.get_mut("general").and_then(Value::as_object_mut) {
+        for (preset, width, height) in [("windowSize","customWindowWidth","customWindowHeight"), ("horizontalWindowSize","horizontalWidth","horizontalHeight")] {
+            if g.contains_key(preset) && !g.get(width).is_some_and(Value::is_number) {
+                g.insert(width.into(), Value::Null);
+                g.insert(height.into(), Value::Null);
+            }
         }
     }
-    let saved = rt.store.save_config(&final_patch);
+    let saved = match rt.store.save_config(&final_patch) {
+        Ok(cfg) => cfg,
+        Err(error) => return json!({"ok":false, "error":error}),
+    };
+    let position = WakePosition::from_config(&saved);
+    *rt.wake_position.lock().unwrap_or_else(|e| e.into_inner()) = position;
     if patch.get("shortcuts").is_some() {
         bind_hotkeys(&app, &rt);
         rebuild_tray_menu(&app, &rt);
     }
-    if let Some(sz_key) = explicit_preset {
-        if !custom_w_is_set {
-            suppress_resize_save(&rt, Duration::from_millis(500));
-            if let Some(win) = app.get_webview_window("main") {
-                let (w, h) = window_size_for_key(sz_key);
-                let _ = win.set_size(LogicalSize::new(w, h));
-            }
+    if resize {
+        rt.window_resize_seq.fetch_add(1, Ordering::SeqCst);
+        suppress_resize_save(&rt, Duration::from_millis(400));
+        if let Some(win) = app.get_webview_window("main") {
+            let (w, h, min) = window_geometry(&saved);
+            let _ = win.set_min_size(Some(LogicalSize::new(min, 420.0)));
+            let _ = win.set_size(LogicalSize::new(w, h));
+            position.place(&win, false);
         }
     }
     if let Some(pinned) = patch.pointer("/general/alwaysOnTop").and_then(|v| v.as_bool()) {
@@ -1273,10 +1242,10 @@ async fn plugin_test(rt: State<'_, Arc<AppRuntime>>, body: Value) -> Result<Valu
 
 #[tauri::command]
 fn history_clear(rt: State<'_, Arc<AppRuntime>>) -> Value {
-    json!({
-        "ok": true,
-        "history": rt.store.clear_history()
-    })
+    match rt.store.clear_history() {
+        Ok(history) => json!({"ok": true, "history": history}),
+        Err(error) => json!({"ok": false, "error": error}),
+    }
 }
 
 #[tauri::command]
@@ -1451,8 +1420,11 @@ fn translate_start(rt: State<'_, Arc<AppRuntime>>, app: AppHandle, body: Value) 
 
 #[tauri::command]
 fn translate_cancel(rt: State<'_, Arc<AppRuntime>>, req_id: u64) {
-    if rt.active_translate_req_id.load(Ordering::SeqCst) == req_id {
-        rt.active_translate_req_id.fetch_add(1, Ordering::SeqCst);
+    let mut task = rt.translation.lock().unwrap_or_else(|e| e.into_inner());
+    if rt.active_translate_req_id.compare_exchange(req_id, req_id + 1, Ordering::SeqCst, Ordering::SeqCst).is_ok() {
+        if let Some(handle) = task.take() {
+            handle.abort();
+        }
     }
 }
 
@@ -1513,9 +1485,10 @@ fn window_control(
             let next = payload
                 .and_then(|v| v.as_bool())
                 .unwrap_or_else(|| !rt.is_pinned.load(Ordering::Relaxed));
+            if let Err(error) = rt.store.save_config(&json!({"general":{"alwaysOnTop": next}})) {
+                return json!({"ok":false, "error":error});
+            }
             rt.is_pinned.store(next, Ordering::Relaxed);
-            rt.store
-                .save_config(&json!({ "general": { "alwaysOnTop": next } }));
             if next {
                 rt.stop_outside_watcher();
             } else {
@@ -1626,18 +1599,34 @@ fn app_open_external(app: AppHandle, url: String) -> Value {
 }
 
 #[tauri::command]
-fn snip_ready(rt: State<'_, Arc<AppRuntime>>, _seq: u64) {
-    rt.snip_loaded.store(true, Ordering::SeqCst);
+fn snip_ready(rt: State<'_, Arc<AppRuntime>>, seq: u64) {
+    if seq == 0 {
+        rt.snip_loaded.store(true, Ordering::SeqCst);
+    } else if rt.snip_seq.load(Ordering::SeqCst) == seq {
+        rt.snip_visible.store(true, Ordering::SeqCst);
+    }
 }
 
 #[tauri::command]
-fn snip_cancel(app: AppHandle, rt: State<'_, Arc<AppRuntime>>) {
+async fn snip_preview(window: tauri::WebviewWindow, rt: State<'_, Arc<AppRuntime>>, seq: u64) -> Result<tauri::ipc::Response, String> {
+    let screen = rt.cached_screen.lock().unwrap_or_else(|e| e.into_inner());
+    if window.label() != "snip" || rt.snip_seq.load(Ordering::SeqCst) != seq {
+        return Err("截图已失效".into());
+    }
+    let pixels = screen.as_ref().ok_or("截图不存在")?.image.as_raw();
+    Ok(tauri::ipc::Response::new(pixels.clone()))
+}
+
+#[tauri::command]
+fn snip_cancel(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, seq: u64) {
+    if seq != rt.snip_seq.load(Ordering::SeqCst) { return; }
     hide_snip_window(&app, rt.inner());
     *rt.cached_screen.lock().unwrap_or_else(|e| e.into_inner()) = None;
 }
 
 #[tauri::command]
-fn snip_complete(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, x: f64, y: f64, w: f64, h: f64) {
+fn snip_complete(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, seq: u64, x: f64, y: f64, w: f64, h: f64) {
+    if seq != rt.snip_seq.load(Ordering::SeqCst) { return; }
     hide_snip_window(&app, rt.inner());
     let screen = rt
         .cached_screen
@@ -1650,95 +1639,33 @@ fn snip_complete(app: AppHandle, rt: State<'_, Arc<AppRuntime>>, x: f64, y: f64,
     };
 
     let cropped = crop_rgb(&cap.image, x.round() as i64, y.round() as i64, w.round() as i64, h.round() as i64);
-    let ocr_seq = rt.active_ocr_seq.fetch_add(1, Ordering::SeqCst) + 1;
-    let cfg = rt.store.load_config();
-    let mode = get_ocr_mode(&cfg);
+    start_cropped_ocr(&app, rt.inner(), cropped);
+}
 
-    if mode == "ai" {
-        show_main_window(&app, rt.inner(), true, false, false, None, true);
-        let app_c = app.clone();
-        let rt_c = rt.inner().clone();
-        std::thread::spawn(move || {
-            if rt_c.active_ocr_seq.load(Ordering::SeqCst) != ocr_seq {
-                return;
-            }
-            match ocr::rgb_to_data_url(&cropped) {
-                Ok(data_url) => {
-                    let _ = app_c.emit(
-                        "app:quick-action",
-                        json!({ "type": "ocr-image", "dataUrl": data_url }),
-                    );
-                }
-                Err(e) => {
-                    let _ = app_c.emit(
-                        "app:quick-action",
-                        json!({ "type": "ocr-empty", "message": e }),
-                    );
-                }
-            }
-        });
-        return;
-    }
-
-    show_main_window(&app, rt.inner(), true, false, false, None, true);
-    let app_c = app.clone();
-    let rt_c = rt.inner().clone();
-    let rapid = rt.rapid_ocr.clone();
-    let temp_dir = rt.store.temp_dir();
+fn start_cropped_ocr(app: &AppHandle, rt: &Arc<AppRuntime>, cropped: RgbImage) {
+    let seq = rt.active_ocr_seq.fetch_add(1, Ordering::SeqCst) + 1;
+    let mode = get_ocr_mode(&rt.store.load_config());
+    show_main_window(app, rt, true, false, false, None, true);
+    let app = app.clone();
+    let rt = rt.clone();
     std::thread::spawn(move || {
-        let res = ocr::run_local_ocr_best(&cropped, &rapid, &temp_dir);
-        if rt_c.active_ocr_seq.load(Ordering::SeqCst) != ocr_seq {
-            return;
-        }
-        match res {
-            Ok((_, text)) => {
-                let t = text.trim().to_string();
-                if !t.is_empty() {
-                    let job = prepare_direct_translation(&rt_c, &t);
-                    let meta: Vec<Value> = job
-                        .6
-                        .iter()
-                        .map(translators::plugin_meta_lite)
-                        .collect();
-                    let _ = app_c.emit(
-                        "app:quick-action",
-                        json!({
-                            "type": "translate-direct",
-                            "text": job.1,
-                            "reqId": job.0,
-                            "plugins": meta,
-                            "from": job.2,
-                            "to": job.3,
-                            "tone": job.4,
-                            "revealToken": 0
-                        }),
-                    );
-                    spawn_translation_job(
-                        app_c.clone(),
-                        rt_c.clone(),
-                        job.0,
-                        job.1,
-                        job.2,
-                        job.3,
-                        job.4,
-                        job.5,
-                        job.6,
-                        false,
-                    );
-                } else {
-                    let _ = app_c.emit(
-                        "app:quick-action",
-                        json!({ "type": "ocr-empty", "message": "未检测到文字" }),
-                    );
-                }
-            }
-            Err(e) => {
-                let _ = app_c.emit(
-                    "app:quick-action",
-                    json!({ "type": "ocr-empty", "message": format!("OCR 识别失败: {}", e) }),
-                );
-            }
-        }
+        if rt.active_ocr_seq.load(Ordering::SeqCst) != seq { return; }
+        let result = if mode == "ai" {
+            ocr::rgb_to_data_url(&cropped).map(|url| json!({"type":"ocr-image","dataUrl":url}))
+        } else {
+            ocr::run_local_ocr_best(&cropped, &rt.rapid_ocr, &rt.store.temp_dir())
+                .and_then(|(_, text)| {
+                    if text.trim().is_empty() {
+                        Err("未检测到文字".into())
+                    } else {
+                        Ok(json!({"type":"ocr-text","text":text.trim()}))
+                    }
+                })
+        };
+        if rt.active_ocr_seq.load(Ordering::SeqCst) != seq { return; }
+        let mut action = result.unwrap_or_else(|message| json!({"type":"ocr-empty","message":message}));
+        action["ocrSeq"] = json!(seq);
+        let _ = app.emit("app:quick-action", action);
     });
 }
 
@@ -1751,7 +1678,7 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::
         let target = dst.join(entry.file_name());
         if file_type.is_dir() {
             copy_dir_recursive(&entry.path(), &target)?;
-        } else {
+        } else if file_type.is_file() {
             std::fs::copy(entry.path(), target)?;
         }
     }
@@ -1759,7 +1686,7 @@ fn copy_dir_recursive(src: &std::path::Path, dst: &std::path::Path) -> std::io::
 }
 
 #[cfg(target_os = "windows")]
-fn migrate_and_cleanup_legacy_install(
+fn migrate_legacy_ocr(
     install_dir: &std::path::Path,
     data_dir: &std::path::Path,
 ) {
@@ -1776,58 +1703,15 @@ fn migrate_and_cleanup_legacy_install(
         .join("rapidocr");
     let legacy_rapid_exe = legacy_rapid_dir.join("RapidOCR-json.exe");
     let target_rapid_dir = data_dir.join("rapidocr");
-    let target_rapid_exe = target_rapid_dir.join("RapidOCR-json.exe");
 
-    if legacy_rapid_exe.is_file() && !target_rapid_exe.is_file() {
-        let _ = std::fs::create_dir_all(data_dir);
-        if std::fs::rename(&legacy_rapid_dir, &target_rapid_dir).is_err() {
-            let _ = copy_dir_recursive(&legacy_rapid_dir, &target_rapid_dir);
-        }
-    }
 
-    let can_remove_resources = !legacy_rapid_exe.is_file() || target_rapid_exe.is_file();
-
-    // 2. Remove known legacy directories (never touch data, custom-plugins, or assets)
-    if can_remove_resources {
-        let _ = std::fs::remove_dir_all(install_dir.join("resources"));
-    }
-    for dir_name in ["locales", "swiftshader", "public"] {
-        let p = install_dir.join(dir_name);
-        if p.is_dir() {
-            let _ = std::fs::remove_dir_all(p);
-        }
-    }
-
-    // 3. Remove known legacy Electron Full & Lite files
-    let legacy_files = [
-        // Electron Full
-        "chrome_100_percent.pak",
-        "chrome_200_percent.pak",
-        "d3dcompiler_47.dll",
-        "ffmpeg.dll",
-        "icudtl.dat",
-        "libEGL.dll",
-        "libGLESv2.dll",
-        "LICENSE",
-        "LICENSES.chromium.html",
-        "resources.pak",
-        "snapshot_blob.bin",
-        "v8_context_snapshot.bin",
-        "version",
-        "vk_swiftshader.dll",
-        "vk_swiftshader_icd.json",
-        "vulkan-1.dll",
-        // Lite (keep WinBob.exe compatibility forwarder for old v2.x shortcuts)
-        "Microsoft.Web.WebView2.Core.dll",
-        "Microsoft.Web.WebView2.WinForms.dll",
-        "WebView2Loader.dll",
-        "PopTrans.exe.config",
-        "version.txt",
-    ];
-    for file_name in legacy_files {
-        let p = install_dir.join(file_name);
-        if p.is_file() {
-            let _ = std::fs::remove_file(p);
+    // A portable executable may share a folder with unrelated applications.
+    // Copy the legacy OCR component once, never prune the installation directory.
+    if legacy_rapid_exe.is_file() && !target_rapid_dir.exists() && std::fs::create_dir_all(data_dir).is_ok() {
+        if let Ok(stage) = tempfile::tempdir_in(data_dir) {
+            if copy_dir_recursive(&legacy_rapid_dir, stage.path()).is_ok() {
+                let _ = std::fs::rename(stage.path(), &target_rapid_dir);
+            }
         }
     }
 }
@@ -1971,7 +1855,7 @@ pub fn run() {
 
     #[cfg(target_os = "windows")]
     if !updated_from.is_empty() {
-        migrate_and_cleanup_legacy_install(&exe_dir(), &data_dir);
+        migrate_legacy_ocr(&exe_dir(), &data_dir);
     }
 
     let store = Arc::new(ConfigStore::new(data_dir.clone()));
@@ -1996,6 +1880,7 @@ pub fn run() {
         custom_plugin_dir: resolve_custom_plugins_dir(&data_dir),
         store,
         hotkeys: Arc::new(HotkeyManager::default()),
+        wake_position: Mutex::new(WakePosition::from_config(&cfg)),
         is_pinned: AtomicBool::new(pinned_init),
         is_modal_open: AtomicBool::new(false),
         is_quitting: AtomicBool::new(false),
@@ -2008,6 +1893,7 @@ pub fn run() {
         snip_visible: AtomicBool::new(false),
         snip_loaded: AtomicBool::new(false),
         active_translate_req_id: AtomicU64::new(0),
+        translation: Mutex::new(None),
         active_ocr_seq: AtomicU64::new(0),
         reveal_seq: AtomicU64::new(0),
         snip_seq: AtomicU64::new(0),
@@ -2071,6 +1957,7 @@ pub fn run() {
             update_start,
             app_open_external,
             snip_ready,
+            snip_preview,
             snip_cancel,
             snip_complete
         ])
@@ -2135,10 +2022,11 @@ pub fn run() {
                     "tray_ocr" => trigger_snip_ocr(h_menu.clone(), rt_menu.clone()),
                     "tray_pin" => {
                         let next = !rt_menu.is_pinned.load(Ordering::Relaxed);
+                        if let Err(message) = rt_menu.store.save_config(&json!({"general":{"alwaysOnTop":next}})) {
+                            let _ = h_menu.emit("app:quick-action", json!({"type":"toast", "message":message}));
+                            return;
+                        }
                         rt_menu.is_pinned.store(next, Ordering::Relaxed);
-                        rt_menu
-                            .store
-                            .save_config(&json!({ "general": { "alwaysOnTop": next } }));
                         if next {
                             rt_menu.stop_outside_watcher();
                         } else {
@@ -2227,25 +2115,7 @@ pub fn run() {
             }
 
             let init_cfg = rt_setup.store.load_config();
-            let sz_key = init_cfg
-                .pointer("/general/windowSize")
-                .and_then(|v| v.as_str())
-                .unwrap_or("compact")
-                .to_string();
-            let (preset_w, preset_h) = window_size_for_key(&sz_key);
-            let (w, h) = match (
-                init_cfg
-                    .pointer("/general/customWindowWidth")
-                    .and_then(|v| v.as_f64()),
-                init_cfg
-                    .pointer("/general/customWindowHeight")
-                    .and_then(|v| v.as_f64()),
-            ) {
-                (Some(cw), Some(ch)) if cw >= 376.0 && ch >= 420.0 => {
-                    (cw.clamp(376.0, 1400.0), ch.clamp(420.0, 1100.0))
-                }
-                _ => (preset_w, preset_h),
-            };
+            let (w, h, min_width) = window_geometry(&init_cfg);
             suppress_resize_save(&rt_setup, Duration::from_millis(700));
 
             #[cfg(target_os = "windows")]
@@ -2320,6 +2190,7 @@ pub fn run() {
                     )));
                 }
             };
+            let _ = win.set_min_size(Some(LogicalSize::new(min_width, 420.0)));
             rt_setup
                 .software_render
                 .store(used_software, Ordering::Relaxed);
@@ -2328,7 +2199,7 @@ pub fn run() {
                     &rt_setup.store.data_dir,
                     "Fallback to software rendering succeeded; persisting general.softwareRender=true",
                 );
-                rt_setup
+                let _ = rt_setup
                     .store
                     .save_config(&json!({ "general": { "softwareRender": true } }));
             }
@@ -2428,14 +2299,18 @@ pub fn run() {
                                 .and_then(|w| w.scale_factor().ok())
                                 .unwrap_or(1.0)
                                 .max(0.5);
-                            let lw = (pw / scale).round().clamp(376.0, 1400.0) as u32;
+                            let lw = (pw / scale).round().clamp(376.0, 1800.0) as u32;
                             let lh = (ph / scale).round().clamp(420.0, 1100.0) as u32;
-                            rt_save.store.save_config(&json!({
-                                "general": {
-                                    "customWindowWidth": lw,
-                                    "customWindowHeight": lh
+                            let patch = if horizontal(&rt_save.store.load_config()) {
+                                json!({"general":{"horizontalWidth":lw, "horizontalHeight":lh}})
+                            } else {
+                                json!({"general":{"customWindowWidth":lw, "customWindowHeight":lh}})
+                            };
+                            if rt_save.window_resize_seq.load(Ordering::SeqCst) == seq {
+                                if let Err(message) = rt_save.store.save_config(&patch) {
+                                    let _ = h_save.emit("app:quick-action", json!({"type":"toast","message":message}));
                                 }
-                            }));
+                            }
                         });
                     }
                     _ => {}
@@ -2536,7 +2411,7 @@ pub fn run() {
 
 #[cfg(all(test, target_os = "windows"))]
 mod tests {
-    use super::migrate_and_cleanup_legacy_install;
+    use super::migrate_legacy_ocr;
     use std::fs;
     use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -2556,7 +2431,7 @@ mod tests {
     }
 
     #[test]
-    fn migrates_rapidocr_and_cleans_legacy_files() {
+    fn migrates_rapidocr_and_keeps_unrelated_files() {
         let root = make_temp_dir("upgrade");
         let data_dir = root.join("data");
         let legacy_rapid = root.join("resources").join("app").join("bin").join("rapidocr");
@@ -2579,14 +2454,14 @@ mod tests {
         fs::write(root.join("custom-plugins").join("a.js"), b"//").unwrap();
         fs::write(root.join("assets").join("poptrans.ico"), b"ico").unwrap();
 
-        migrate_and_cleanup_legacy_install(&root, &data_dir);
+        migrate_legacy_ocr(&root, &data_dir);
 
         assert!(data_dir.join("rapidocr").join("RapidOCR-json.exe").is_file());
-        assert!(!root.join("resources").exists());
-        assert!(!root.join("locales").exists());
-        assert!(!root.join("public").exists());
-        assert!(!root.join("ffmpeg.dll").exists());
-        assert!(!root.join("WebView2Loader.dll").exists());
+        assert!(legacy_rapid.join("RapidOCR-json.exe").exists());
+        assert!(root.join("locales").exists());
+        assert!(root.join("public").exists());
+        assert!(root.join("ffmpeg.dll").exists());
+        assert!(root.join("WebView2Loader.dll").exists());
         assert!(root.join("WinBob.exe").is_file());
 
         assert!(root.join("PopTrans.exe").is_file());
@@ -2605,7 +2480,7 @@ mod tests {
         fs::write(root.join("package.json"), b"{}").unwrap();
         fs::write(root.join("ffmpeg.dll"), b"dll").unwrap();
 
-        migrate_and_cleanup_legacy_install(&root, &data_dir);
+        migrate_legacy_ocr(&root, &data_dir);
 
         assert!(root.join("public").is_dir());
         assert!(root.join("ffmpeg.dll").is_file());

@@ -386,30 +386,44 @@ if ($ParentPid -gt 0) {{
     Start-Sleep -Milliseconds 250
   }}
 }}
-$items = Get-ChildItem -LiteralPath $StageDir -Force | Where-Object {{ $_.Name -notin @('data', 'custom-plugins') }}
-for ($attempt = 1; $attempt -le 8; $attempt++) {{
-  try {{
-    foreach ($it in $items) {{
-      $target = Join-Path $InstallDir $it.Name
-      if ($it.PSIsContainer) {{
-        if (-not (Test-Path -LiteralPath $target)) {{ New-Item -ItemType Directory -Path $target -Force | Out-Null }}
-        Copy-Item -Path (Join-Path $it.FullName '*') -Destination $target -Recurse -Force
-      }} else {{
-        Copy-Item -LiteralPath $it.FullName -Destination $target -Force
-      }}
-    }}
-    break
-  }} catch {{
-    Start-Sleep -Milliseconds 500
-  }}
-}}
 $exePath = Join-Path $InstallDir 'PopTrans.exe'
-if (Test-Path -LiteralPath $exePath) {{
-  Start-Process -FilePath $exePath -ArgumentList "--updated-from=$OldVer" -WorkingDirectory $InstallDir
+$source = Join-Path $StageDir 'PopTrans.exe'
+$pending = Join-Path $InstallDir ('PopTrans.' + [guid]::NewGuid() + '.tmp')
+$backup = $pending + '.bak'
+$replaced = $false
+try {{
+  Copy-Item -LiteralPath $source -Destination $pending -ErrorAction Stop
+  if ((Get-FileHash -LiteralPath $pending).Hash -ne '{expected}') {{ throw 'Update verification failed' }}
+  for ($attempt = 1; $attempt -le 8; $attempt++) {{
+    try {{
+      [IO.File]::Replace($pending, $exePath, $backup)
+      $replaced = $true
+      break
+    }} catch {{
+      if ($attempt -eq 8) {{ throw }}
+      Start-Sleep -Milliseconds 500
+    }}
+  }}
+  $process = Start-Process -FilePath $exePath -ArgumentList "--updated-from=$OldVer" -WorkingDirectory $InstallDir -PassThru
+  if ($process.WaitForExit(3000)) {{ throw 'Updated application exited on startup' }}
+}} catch {{
+  $failure = $_.Exception.Message
+  if ($replaced) {{ [IO.File]::Replace($backup, $exePath, $pending) }}
+  $log = Join-Path $UpdateDir 'update-error.log'
+  Set-Content -LiteralPath $log -Value $failure -Encoding UTF8
+  Add-Type -AssemblyName System.Windows.Forms
+  [void][System.Windows.Forms.MessageBox]::Show("更新失败，已保留原版本。`n$failure`n$log", 'PopTrans')
+  if (-not (Get-Process -Id $ParentPid -ErrorAction SilentlyContinue)) {{
+    Start-Process -FilePath $exePath -WorkingDirectory $InstallDir
+  }}
+  exit 1
+}} finally {{
+  Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
 }}
-Start-Sleep -Milliseconds 300
+Remove-Item -LiteralPath $backup -Force -ErrorAction SilentlyContinue
 Remove-Item -LiteralPath $UpdateDir -Recurse -Force -ErrorAction SilentlyContinue
 "#,
+            expected = hex::encode(Sha256::digest(fs::read(extracted_root.join("PopTrans.exe")).map_err(|e| e.to_string())?)),
             pid = std::process::id(),
             install = esc(install_dir),
             stage = esc(&extracted_root),

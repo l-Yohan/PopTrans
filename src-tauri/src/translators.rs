@@ -15,6 +15,14 @@ type HmacSha256 = Hmac<Sha256>;
 type HmacSha1 = Hmac<Sha1>;
 
 pub fn build_http_client(proxy_url: &str, timeout: Duration) -> Result<Client, String> {
+    // Cloned clients share connections. Bound the cache when proxy settings change.
+    type Clients = HashMap<(String, Duration), Client>;
+    static POOL: OnceLock<Mutex<Clients>> = OnceLock::new();
+    let pool = POOL.get_or_init(Default::default);
+    let key = (proxy_url.trim().to_owned(), timeout);
+    if let Some(client) = pool.lock().unwrap_or_else(|e| e.into_inner()).get(&key) {
+        return Ok(client.clone());
+    }
     let mut builder = Client::builder()
         .timeout(timeout)
         .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36");
@@ -31,9 +39,13 @@ pub fn build_http_client(proxy_url: &str, timeout: Duration) -> Result<Client, S
         builder = builder.no_proxy().proxy(proxy);
     }
 
-    builder
-        .build()
-        .map_err(|e| format!("创建 HTTP 客户端失败: {}", e))
+    let client = builder.build().map_err(|e| format!("创建 HTTP 客户端失败: {}", e))?;
+    let mut clients = pool.lock().unwrap_or_else(|e| e.into_inner());
+    if clients.len() >= 12 {
+        clients.clear();
+    }
+    clients.insert(key, client.clone());
+    Ok(client)
 }
 
 pub fn is_single_english_word(text: &str) -> bool {
@@ -896,6 +908,37 @@ fn lang_name_zh(code: &str) -> &'static str {
     }
 }
 
+fn read_ai_line(line: &[u8], full: &mut String, cb: &impl Fn(&str, &str)) -> Result<bool, String> {
+    let line = std::str::from_utf8(line).map_err(|e| format!("AI 响应编码异常: {e}"))?.trim();
+    let payload = match line.strip_prefix("data:") {
+        Some(data) => data.trim(),
+        None if line.starts_with('{') => line,
+        None => return Ok(false),
+    };
+    if payload == "[DONE]" { return Ok(true); }
+    if payload.is_empty() { return Ok(false); }
+    let data: Value = serde_json::from_str(payload).map_err(|e| format!("AI 响应格式异常: {e}"))?;
+    if let Some(err) = data.pointer("/error/message").and_then(Value::as_str) {
+        return Err(err.to_owned());
+    }
+    if let Some(delta) = data.pointer("/choices/0/delta/content")
+        .or_else(|| data.pointer("/choices/0/message/content")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        full.push_str(delta);
+        cb(delta, full);
+    }
+    Ok(false)
+}
+
+#[test]
+fn ai_stream_and_json_content() {
+    let mut output = String::new();
+    for line in [r#"data: {"choices":[{"delta":{"content":"翻"}}]}"#, r#"{"choices":[{"message":{"content":"译"}}]}"#] {
+        assert!(!read_ai_line(line.as_bytes(), &mut output, &|_, _| {}).unwrap());
+    }
+    assert!(read_ai_line(b"data: [DONE]", &mut output, &|_, _| {}).unwrap());
+    assert_eq!(output, "翻译");
+}
+
 async fn translate_ai_llm<F>(
     text: &str,
     from: &str,
@@ -1002,40 +1045,35 @@ where
     let mut full_content = String::new();
     if let Some(cb) = on_chunk {
         let mut stream = resp.bytes_stream();
-        let mut sse_buf = String::new();
+        let mut buf = Vec::new();
+        let mut finished = false;
         while let Some(item) = stream.next().await {
             let chunk = item.map_err(|e| format!("AI 流读取失败: {}", e))?;
-            sse_buf.push_str(&String::from_utf8_lossy(&chunk));
-            while let Some(nl) = sse_buf.find('\n') {
-                let line = sse_buf[..nl].trim().to_string();
-                sse_buf.drain(..=nl);
-                if !line.starts_with("data:") {
-                    continue;
+            buf.extend_from_slice(&chunk);
+            let mut consumed = 0;
+            while let Some(nl) = buf[consumed..].iter().position(|b| *b == b'\n') {
+                let line = &buf[consumed..consumed + nl];
+                if line.iter().find(|c| !c.is_ascii_whitespace()) == Some(&b'{') {
+                    break; // Some compatible endpoints send pretty-printed JSON even with stream=true.
                 }
-                let payload = line[5..].trim();
-                if payload.is_empty() || payload == "[DONE]" {
-                    continue;
-                }
-                if let Ok(parsed) = serde_json::from_str::<Value>(payload) {
-                    if let Some(delta) = parsed
-                        .pointer("/choices/0/delta/content")
-                        .and_then(|v| v.as_str())
-                    {
-                        if !delta.is_empty() {
-                            full_content.push_str(delta);
-                            cb(delta, &full_content);
-                        }
-                    }
+                consumed += nl + 1;
+                if read_ai_line(line, &mut full_content, &cb)? {
+                    finished = true;
+                    break;
                 }
             }
+            if finished { break; }
+            buf.drain(..consumed);
+        }
+        if !finished && !buf.is_empty() {
+            read_ai_line(&buf, &mut full_content, &cb)?;
         }
     } else {
         let data: Value = resp.json().await.map_err(|e| e.to_string())?;
-        full_content = data
-            .pointer("/choices/0/message/content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
+        full_content = data.pointer("/choices/0/message/content").and_then(Value::as_str).unwrap_or("").to_owned();
+    }
+    if full_content.trim().is_empty() {
+        return Err("AI 接口未返回译文，请检查模型和接口格式".into());
     }
 
     let (main_text, note_part) = match full_content.split_once("---NOTE---") {

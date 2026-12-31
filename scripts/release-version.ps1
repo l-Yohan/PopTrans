@@ -135,7 +135,7 @@ if ($LASTEXITCODE -ne 0) { throw "git push main failed." }
 git @GitProxyArgs push origin $Tag
 if ($LASTEXITCODE -ne 0) { throw "git push tag failed." }
 
-Write-Host "[6/6] Publishing GitHub Release $Tag ..."
+Write-Host "[6/6] Staging GitHub Release $Tag ..."
 $ReleaseNotes = @"
 ## PopTrans $Tag — Rust + Tauri 2 跨平台轻量版
 
@@ -144,7 +144,9 @@ $ReleaseNotes = @"
 | **Windows 绿色版** | ``PopTrans-$Tag-win-x64.zip`` | **~$SizeBase** | 极简绿色便携，复用系统 WebView2 + 原生 OCR；缺环境时自动联网安装/修复 |
 | **Windows 引导版** | ``PopTrans-$Tag-win-x64-auto-webview2.zip`` | **~$SizeAutoWv2** | 内置微软官方 WebView2 引导器（~1.7 MB），缺环境直接本地拉起安装 |
 | **Windows 增强 OCR 版** | ``PopTrans-$Tag-win-x64-ocr.zip`` | **~$SizeOcr** | 内置 WebView2 引导器 + PP-OCRv4 高精度离线 OCR 模型，解压即用 |
-| **macOS** | ``PopTrans-$Tag-macos-aarch64.dmg`` / ``PopTrans-$Tag-macos-x64.dmg`` | ~4 MB | 推送 tag 后由 GitHub Actions 自动构建 Apple Silicon / Intel ``.dmg`` |
+| **macOS** | ``PopTrans-$Tag-macos-aarch64.dmg`` / ``PopTrans-$Tag-macos-x64.dmg`` | ~4 MB | Apple Silicon 选 aarch64，Intel 选 x64。打开 DMG 后将 PopTrans 拖到「应用程序」 |
+
+> **Mac 首次打开**：本版使用临时签名（ad hoc），未经 Apple 公证。请先用 ``shasum -a 256 文件路径`` 与本页对应文件的 SHA-256 核对。如果仅提示无法验证开发者，且确认来源可信，可在「系统设置 → 隐私与安全性」中选择「仍要打开」。如提示文件已损坏或校验不符，请停止安装并反馈。
 
 > **系统要求**：Windows 10 / 11 (64 位) 或 macOS 10.15+。不内置动辄百兆的固定版 WebView2 运行时；自动更新默认匹配绿色版 ``PopTrans-$Tag-win-x64.zip``，且保留 ``data/`` 配置与历史。
 
@@ -152,7 +154,7 @@ $ReleaseNotes = @"
 $($EntryLines -join "`n")
 "@
 
-& $GhExe release create $Tag $ZipBase $ZipAutoWv2 $ZipOcr --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
+& $GhExe release create $Tag $ZipBase $ZipAutoWv2 $ZipOcr --draft --verify-tag --title "PopTrans $Tag — Rust + Tauri 2 跨平台轻量版" --notes $ReleaseNotes
 if ($LASTEXITCODE -ne 0) { throw "gh release create failed." }
 
-Write-Host "Release $Tag published! (Base: $SizeBase | Auto-WV2: $SizeAutoWv2 | OCR: $SizeOcr)"
+Write-Host "Draft $Tag ready (Base: $SizeBase | Auto-WV2: $SizeAutoWv2 | OCR: $SizeOcr). GitHub Actions will publish after both macOS DMGs pass verification."

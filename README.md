@@ -41,11 +41,12 @@
 **系统要求**：Windows 10 / 11（64 位）或 macOS 10.15+。不内置百兆级固定版 WebView2 运行时；如电脑缺失或损坏 WebView2，启动时会自动提示并一键安装/修复微软官方运行时。
 
 1. 前往 **[Releases 页面](https://github.com/l-Yohan/PopTrans/releases/latest)** 按需选择：
-   - **Windows 绿色版（约 3 MB）**：`PopTrans-v3.2.3-win-x64.zip` — 正常 Win10/11 推荐，缺 WebView2 时自动联网安装，支持应用内按需一键下载 PP-OCRv4 高精度 OCR（约 20 MB）。
-   - **Windows 引导版（约 5 MB）**：`PopTrans-v3.2.3-win-x64-auto-webview2.zip` — 内置微软官方 WebView2 引导器，适合旧版/LTSC/精简版系统直接拉起安装。
-   - **Windows 增强 OCR 版（约 24 MB）**：`PopTrans-v3.2.3-win-x64-ocr.zip` — 内置 WebView2 引导器 + PP-OCRv4 离线模型，解压即享高精度离线识字。
-   - **macOS**：`PopTrans-v3.2.3-macos-aarch64.dmg`（Apple Silicon）/ `PopTrans-v3.2.3-macos-x64.dmg`（Intel），由 GitHub Actions 自动构建。
+   - **Windows 绿色版（约 3 MB）**：`PopTrans-v3.2.4-win-x64.zip` — 正常 Win10/11 推荐，缺 WebView2 时自动联网安装，支持应用内按需一键下载 PP-OCRv4 高精度 OCR（约 20 MB）。
+   - **Windows 引导版（约 5 MB）**：`PopTrans-v3.2.4-win-x64-auto-webview2.zip` — 内置微软官方 WebView2 引导器，适合旧版/LTSC/精简版系统直接拉起安装。
+   - **Windows 增强 OCR 版（约 24 MB）**：`PopTrans-v3.2.4-win-x64-ocr.zip` — 内置 WebView2 引导器 + PP-OCRv4 离线模型，解压即享高精度离线识字。
+   - **macOS**：`PopTrans-v3.2.4-macos-aarch64.dmg`（Apple Silicon）/ `PopTrans-v3.2.4-macos-x64.dmg`（Intel），由 GitHub Actions 自动构建。
 2. Windows 解压到固定目录后双击 `PopTrans.exe` 即可使用（配置保存在同目录 `data/` 下）。如遇老显卡/虚拟机/RDP 黑屏或透明异常，程序会自动降级为兼容软件渲染模式。
+3. Mac 打开对应芯片的 DMG，将 PopTrans 拖到「应用程序」后再启动。当前使用临时签名（ad hoc），未经 Apple 公证。可在终端输入 `shasum -a 256 `，将 DMG 拖入终端并回车，与发布页对应文件的 SHA-256 核对。如果仅提示无法验证开发者，确认来源可信且校验一致后，可按 [Apple 的说明](https://support.apple.com/zh-cn/102445) 在「系统设置 → 隐私与安全性」中选择「仍要打开」。如提示已损坏或校验不符，请停止安装并反馈版本、芯片和系统信息。
 
 ---
 
@@ -64,7 +65,9 @@ cargo test --manifest-path src-tauri/Cargo.toml
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build-tauri.ps1
 ```
 
-macOS 构建：推送 `v*` 标签由 `.github/workflows/build.yml` 自动构建 Apple Silicon / Intel `.dmg`，或在 Mac 本地执行：
+发版时运行 `scripts/release-version.ps1`，脚本推送版本标签并创建含三个 Windows 包的草稿。GitHub Actions 在同一台 Mac 上构建两个架构的 DMG，挂载并检查应用签名、版本和架构，在运行机支持的架构上试启动。五个包齐全后自动发布。若运行机不可用，可在 Actions 选择对应标签和其他 macOS 运行机，勾选发布选项重试。
+
+在 Mac 本地构建当前架构的应用：
 
 ```bash
 cargo tauri build --config src-tauri/tauri.macos.conf.json

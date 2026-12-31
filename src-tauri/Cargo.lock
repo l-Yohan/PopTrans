@@ -2774,7 +2774,7 @@ dependencies = [
 
 [[package]]
 name = "poptrans"
-version = "3.2.3"
+version = "3.2.4"
 dependencies = [
  "arboard",
  "base64 0.22.1",
